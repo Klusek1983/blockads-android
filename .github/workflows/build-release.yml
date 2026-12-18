@@ -1,0 +1,115 @@
+name: Build Release APK
+
+on:
+  push:
+    branches: [release-build]
+  workflow_dispatch:
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+
+jobs:
+  build-tunnel:
+    name: Build Go Tunnel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: tunnel/go.sum
+
+      - name: Cache gomobile
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin
+          key: gomobile-${{ runner.os }}-v0.1.12
+
+      - name: Install gomobile
+        run: |
+          if [ ! -x "$HOME/go/bin/gomobile" ] || [ ! -x "$HOME/go/bin/gobind" ]; then
+            go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.12
+            "$HOME/go/bin/gomobile" init
+          fi
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+
+      - name: Build tunnel.aar
+        run: |
+          chmod +x gradlew
+          ./gradlew -Ptunnel.source=local buildGoTunnel
+
+      - name: Upload tunnel.aar
+        uses: actions/upload-artifact@v4
+        with:
+          name: tunnel-aar
+          path: build/tunnel/tunnel.aar
+          retention-days: 1
+
+  build-release-apk:
+    name: Build release APK (arm64-v8a)
+    needs: [build-tunnel]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set reproducible build timestamp
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> $GITHUB_ENV
+
+      - name: Set up JDK 17 & 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: |
+            21
+            17
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Download tunnel.aar
+        uses: actions/download-artifact@v4
+        with:
+          name: tunnel-aar
+          path: build/tunnel
+
+      - name: Build GitHub release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew -Ptunnel.source=prebuilt :app:assembleGithubRelease -x sentryUploadSourceBundleGithubRelease -x sentryBundleSourcesGithubRelease -x sentryCollectSourcesGithubRelease -x uploadSentryProguardMappingsGithubRelease --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            -Dkotlin.daemon.jvmargs="-Xmx2048m"
+
+      - name: Verify Room AppDatabase_Impl in release APKs
+        run: |
+          python3 - << 'PYEOF'
+          import glob, sys, zipfile
+          apks = sorted(glob.glob("app/build/outputs/apk/github/release/*arm64-v8a*.apk"))
+          assert apks, "No arm64-v8a release APK found"
+          for apk in apks:
+              with zipfile.ZipFile(apk) as z:
+                  has_impl = any(
+                      b"AppDatabase_Impl" in z.read(name)
+                      for name in z.namelist()
+                      if name.endswith(".dex")
+                  )
+              print(f"{apk}: AppDatabase_Impl={has_impl}")
+              if not has_impl:
+                  sys.exit(f"ERROR: AppDatabase_Impl missing from {apk}")
+          PYEOF
+
+      - name: Upload arm64-v8a Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlockAds-arm64-v8a-release
+          path: app/build/outputs/apk/github/release/*arm64-v8a*.apk
+          retention-days: 7
