@@ -63,7 +63,10 @@ jobs:
           fetch-depth: 0
 
       - name: Set reproducible build timestamp
-        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> $GITHUB_ENV
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> $GITHUB_ENV
+          echo "FORK_BUILDER=${{ github.repository_owner }}" >> $GITHUB_ENV
+          echo "FORK_BUILT_AT=$(TZ=Europe/Warsaw date '+%Y-%m-%d %H:%M %Z')" >> $GITHUB_ENV
 
       - name: Set up JDK 17 & 21
         uses: actions/setup-java@v4

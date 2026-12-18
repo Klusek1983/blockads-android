@@ -59,6 +59,7 @@ import app.pwhs.blockads.ui.settings.component.SettingIconBadge
 import app.pwhs.blockads.ui.settings.component.SettingsCard
 import app.pwhs.blockads.ui.theme.DarkBackground
 import app.pwhs.blockads.ui.theme.TextSecondary
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -188,6 +189,70 @@ fun AboutScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Fork build attribution card
+            val isPolish = Locale.getDefault().language.equals("pl", ignoreCase = true)
+            SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    "https://github.com/${BuildConfig.FORK_REPO}".toUri()
+                                )
+                            )
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingIconBadge(
+                        icon = Icons.Filled.Code,
+                        tint = Color(0xFF0284C7)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isPolish) {
+                                "Nieoficjalny fork (${BuildConfig.FORK_REPO})"
+                            } else {
+                                "Unofficial fork (${BuildConfig.FORK_REPO})"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (isPolish) {
+                                "Zbudowany przez: ${BuildConfig.FORK_BUILDER}"
+                            } else {
+                                "Built by: ${BuildConfig.FORK_BUILDER}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (isPolish) {
+                                "Zbudowano: ${BuildConfig.FORK_BUILT_AT} (${BuildConfig.FORK_COMMIT})"
+                            } else {
+                                "Built: ${BuildConfig.FORK_BUILT_AT} (${BuildConfig.FORK_COMMIT})"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

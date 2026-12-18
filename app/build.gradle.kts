@@ -1,4 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.Properties
 
 plugins {
@@ -68,6 +72,27 @@ android {
         targetSdk = 36
         versionCode = 76
         versionName = "7.3.0-beta.5"
+
+        val forkBuilder = providers.environmentVariable("FORK_BUILDER")
+            .orElse("Klusek1983")
+            .get()
+            .replace("\"", "")
+        val forkBuiltAt = providers.environmentVariable("FORK_BUILT_AT")
+            .orElse(
+                ZonedDateTime.now(ZoneId.of("Europe/Warsaw"))
+                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.US))
+            )
+            .get()
+            .replace("\"", "")
+        val forkCommit = providers.exec {
+            commandLine("git", "rev-parse", "--short", "HEAD")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.map { it.trim().ifEmpty { "unknown" } }.get().replace("\"", "")
+
+        buildConfigField("String", "FORK_REPO", "\"Klusek1983/blockads-android\"")
+        buildConfigField("String", "FORK_BUILDER", "\"$forkBuilder\"")
+        buildConfigField("String", "FORK_BUILT_AT", "\"$forkBuiltAt\"")
+        buildConfigField("String", "FORK_COMMIT", "\"$forkCommit\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
