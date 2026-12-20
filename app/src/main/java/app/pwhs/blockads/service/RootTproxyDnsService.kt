@@ -13,6 +13,8 @@ import android.os.Messenger
 import com.topjohnwu.superuser.ipc.RootService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
@@ -119,6 +121,12 @@ class RootTproxyDnsService : RootService() {
                 true
             }
 
+            MSG_UPDATE_UDP_WHITELIST -> {
+                val whitelistCsv = msg.data.getString(KEY_WHITELIST_UIDS) ?: ""
+                runCatching { udpTunnelRelay?.setWhitelistUIDs(whitelistCsv) }
+                true
+            }
+
             else -> false
         }
     }
@@ -150,6 +158,7 @@ class RootTproxyDnsService : RootService() {
         const val MSG_START_UDP_TUNNEL = 4
         const val MSG_STOP_UDP_TUNNEL = 5
         const val MSG_START_UDP_TUNNEL_RESULT = 6
+        const val MSG_UPDATE_UDP_WHITELIST = 7
         const val KEY_FORWARD_ADDR = "forward_addr"
         const val KEY_BYPASS_ADDR = "bypass_addr"
         const val KEY_ENABLE_IPV4 = "enable_ipv4"
@@ -177,8 +186,10 @@ object RootTproxyClient {
     @Volatile
     var onDisconnected: (() -> Unit)? = null
 
-    private suspend fun ensureConnected(context: Context): Messenger? {
-        serviceMessenger?.let { return it }
+    private val connectMutex = Mutex()
+
+    private suspend fun ensureConnected(context: Context): Messenger? = connectMutex.withLock {
+        serviceMessenger?.let { return@withLock it }
 
         val connected = CompletableDeferred<Messenger?>()
         val conn = object : ServiceConnection {
@@ -212,7 +223,7 @@ object RootTproxyClient {
         } catch (e: Exception) {
             Timber.w(e, "Failed to bind RootTproxyDnsService")
             activeConnection = null
-            return null
+            return@withLock null
         }
 
         val remote = withTimeoutOrNull(10_000L) { connected.await() }
@@ -220,7 +231,7 @@ object RootTproxyClient {
             Timber.w("Timed out binding RootTproxyDnsService")
             stop(context)
         }
-        return remote
+        remote
     }
 
     suspend fun start(
@@ -324,6 +335,18 @@ object RootTproxyClient {
         } catch (e: Exception) {
             Timber.w(e, "Failed to send UDP tunnel start command to RootTproxyDnsService")
             false
+        }
+    }
+
+    fun updateUdpTunnelWhitelist(whitelistUidsCsv: String) {
+        val remote = serviceMessenger ?: return
+        runCatching {
+            val msg = Message.obtain(null, RootTproxyDnsService.MSG_UPDATE_UDP_WHITELIST).apply {
+                data = Bundle().apply {
+                    putString(RootTproxyDnsService.KEY_WHITELIST_UIDS, whitelistUidsCsv)
+                }
+            }
+            remote.send(msg)
         }
     }
 

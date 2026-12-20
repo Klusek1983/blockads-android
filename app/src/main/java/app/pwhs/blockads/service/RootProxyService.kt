@@ -299,6 +299,15 @@ class RootProxyService : Service() {
                         runCatching {
                             IptablesManager.syncDotWhitelistRules(this@RootProxyService, resolved)
                         }
+                        if (isBlockWebRtcActive) {
+                            runCatching {
+                                IptablesTunnelRules.syncStunRules(
+                                    uid = applicationInfo.uid,
+                                    whitelistUids = resolved,
+                                    blockWebRtc = true,
+                                )
+                            }
+                        }
                     }
                     Timber.d("Live-updated Root Proxy whitelisted UIDs (${resolved.size}): $resolved")
                 }

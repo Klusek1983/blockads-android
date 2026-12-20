@@ -200,15 +200,19 @@ func (e *Engine) StartStandaloneUDPProxy(port int) error {
 				sess.close()
 				sess = nil
 			}
+			atLimit := sess == nil && len(sessions) >= udpProxyMaxSessions
+			sessionsMu.Unlock()
+
+			if atLimit {
+				continue
+			}
+
 			if sess == nil {
-				if len(sessions) >= udpProxyMaxSessions {
-					sessionsMu.Unlock()
-					continue
-				}
+				// Dial outside sessionsMu so a slow Tailscale/network dial does not
+				// block the session reaper or other UDP flows.
 				remote, used, derr := e.dialTailscaleUDP(origIP, origPort)
 				if used {
 					if derr != nil || remote == nil {
-						sessionsMu.Unlock()
 						continue
 					}
 				} else {
@@ -219,22 +223,38 @@ func (e *Engine) StartStandaloneUDPProxy(port int) error {
 					}
 					remote, derr = net.DialUDP(netName, nil, dst)
 					if derr != nil {
-						sessionsMu.Unlock()
 						continue
 					}
 				}
+
 				clientCopy := &net.UDPAddr{IP: append(net.IP(nil), clientAddr.IP...), Port: clientAddr.Port}
-				sess = &udpProxySession{remote: remote, clientAddr: clientCopy, lastSeen: time.Now()}
-				sessions[key] = sess
-				go e.pumpUDPProxyReplies(conn, sess, done, func() {
-					sessionsMu.Lock()
-					if cur, exists := sessions[key]; exists && cur == sess {
-						delete(sessions, key)
-					}
+				newSess := &udpProxySession{remote: remote, clientAddr: clientCopy, lastSeen: time.Now()}
+
+				sessionsMu.Lock()
+				if existing := sessions[key]; existing != nil && !existing.isExpired(time.Now()) {
+					sess = existing
 					sessionsMu.Unlock()
-				})
+					newSess.close()
+				} else if len(sessions) >= udpProxyMaxSessions {
+					sessionsMu.Unlock()
+					newSess.close()
+					continue
+				} else {
+					if existing != nil {
+						existing.close()
+					}
+					sessions[key] = newSess
+					sess = newSess
+					sessionsMu.Unlock()
+					go e.pumpUDPProxyReplies(conn, newSess, done, func() {
+						sessionsMu.Lock()
+						if cur, exists := sessions[key]; exists && cur == newSess {
+							delete(sessions, key)
+						}
+						sessionsMu.Unlock()
+					})
+				}
 			}
-			sessionsMu.Unlock()
 
 			sess.touch()
 			_, _ = sess.remote.Write(payload)

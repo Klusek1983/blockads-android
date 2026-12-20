@@ -304,6 +304,8 @@ class RootProxyConfigHelper(
                             context = context,
                             whitelistUidsCsv = wlUids.joinToString(","),
                         )
+                    } else if (spec.enableUdpTproxy && udpRelayRunning && wlUids != lastSpec?.whitelistUids) {
+                        RootTproxyClient.updateUdpTunnelWhitelist(wlUids.joinToString(","))
                     } else if (!spec.enableUdpTproxy && udpRelayRunning) {
                         RootTproxyClient.stopUdpTunnel()
                         udpRelayRunning = false

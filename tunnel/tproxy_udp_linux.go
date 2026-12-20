@@ -238,6 +238,7 @@ func (r *TproxyUdpRelay) reapExpiredSessions(ctx context.Context) {
 
 func (r *TproxyUdpRelay) serve(ctx context.Context, conn *net.UDPConn, isIPv6 bool, forwardAddr string) {
 	defer r.wg.Done()
+	directSem := make(chan struct{}, 256)
 	buf := make([]byte, 65535)
 	oob := make([]byte, 1024)
 	fwdAddr, err := net.ResolveUDPAddr("udp4", forwardAddr)
@@ -276,7 +277,14 @@ func (r *TproxyUdpRelay) serve(ctx context.Context, conn *net.UDPConn, isIPv6 bo
 		if r.isWhitelisted(isIPv6, srcCopy, origDst) {
 			rawCopy := make([]byte, n)
 			copy(rawCopy, buf[:n])
-			go relayDirectUDPPacket(ctx, isIPv6, rawCopy, srcCopy, origDst)
+			select {
+			case directSem <- struct{}{}:
+				go func() {
+					defer func() { <-directSem }()
+					relayDirectUDPPacket(ctx, isIPv6, rawCopy, srcCopy, origDst)
+				}()
+			default:
+			}
 			continue
 		}
 
