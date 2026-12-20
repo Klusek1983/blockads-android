@@ -88,6 +88,7 @@ class TvPreferences(private val context: Context) : UpdatePreferencesStore {
         const val LANGUAGE_HU = "hu"
         const val LANGUAGE_UK = "uk"
         const val LANGUAGE_ZH = "zh"
+        const val LANGUAGE_ZH_TW = "zh-TW"
     }
 
     val vpnEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -406,7 +407,7 @@ class TvPreferences(private val context: Context) : UpdatePreferencesStore {
     }
 
     val aiDomainShieldThreshold: Flow<Float> = context.dataStore.data.map { prefs ->
-        prefs[KEY_AI_DOMAIN_SHIELD_THRESHOLD] ?: 0.70f
+        prefs[KEY_AI_DOMAIN_SHIELD_THRESHOLD] ?: 0.75f
     }
 
     suspend fun getAiDomainShieldThresholdSnapshot(): Float = aiDomainShieldThreshold.first()

@@ -200,4 +200,14 @@
     <string name="rule_reorder_mode">Urutkan ulang prioritas</string>
     <string name="rule_bulk_selected">%1$d dipilih</string>
     <string name="rule_bulk_deleted">%1$d aturan dihapus</string>
+    <string name="update_action_background">Jalankan di latar belakang</string>
+    <string name="update_notification_channel_name">Pembaruan Aplikasi</string>
+    <string name="update_notification_tap_to_install">Ketuk untuk memasang pembaruan</string>
+    <string name="nav_dns">DNS</string>
+    <string name="nav_ai_shield">Perisai AI</string>
+    <string name="nav_apps">Aplikasi</string>
+    <string name="nav_https">HTTPS</string>
+    <string name="nav_tailscale">Tailscale</string>
+    <string name="nav_geoip">GeoIP</string>
+    <string name="nav_trusted_wifi">Wi-Fi</string>
 </resources>

@@ -70,8 +70,8 @@ android {
         applicationId = "app.pwhs.blockads"
         minSdk = 24
         targetSdk = 36
-        versionCode = 76
-        versionName = "7.3.0-beta.5"
+        versionCode = 77
+        versionName = "7.3.0-beta.6"
 
         val forkBuilder = providers.environmentVariable("FORK_BUILDER")
             .orElse("Klusek1983")

@@ -57,8 +57,9 @@ type RegisterResponse struct {
 	AuthURL           string `json:"AuthURL,omitempty"`
 	Error             string `json:"Error,omitempty"`
 	Login             struct {
-		LoginName   string `json:"LoginName"`
-		DisplayName string `json:"DisplayName"`
+		LoginName     string `json:"LoginName"`
+		DisplayName   string `json:"DisplayName"`
+		ProfilePicURL string `json:"ProfilePicURL,omitempty"`
 	} `json:"Login"`
 	NodeKey string `json:"NodeKey,omitempty"`
 }
@@ -124,15 +125,27 @@ type DERPMap struct {
 
 // DNSResolver represents an upstream resolver in DNSConfig.
 type DNSResolver struct {
-	Addr string `json:"Addr"`
+	Addr                string   `json:"Addr"`
+	BootstrapResolution []string `json:"BootstrapResolution,omitempty"`
+	UseWithExitNode     bool     `json:"UseWithExitNode,omitempty"`
+}
+
+// DNSRecord represents an ExtraRecords entry pushed by the Tailscale control plane.
+type DNSRecord struct {
+	Name  string `json:"Name"`
+	Type  string `json:"Type,omitempty"`
+	Value string `json:"Value"`
 }
 
 // DNSConfig specifies nameservers and MagicDNS search paths.
 type DNSConfig struct {
-	Resolvers []DNSResolver            `json:"Resolvers,omitempty"`
-	Routes    map[string][]DNSResolver `json:"Routes,omitempty"`
-	Domains   []string                 `json:"Domains,omitempty"`
-	Proxied   bool                     `json:"Proxied,omitempty"`
+	Resolvers         []DNSResolver            `json:"Resolvers,omitempty"`
+	Routes            map[string][]DNSResolver `json:"Routes,omitempty"`
+	FallbackResolvers []DNSResolver            `json:"FallbackResolvers,omitempty"`
+	Domains           []string                 `json:"Domains,omitempty"`
+	Nameservers       []string                 `json:"Nameservers,omitempty"`
+	Proxied           bool                     `json:"Proxied,omitempty"`
+	ExtraRecords      []DNSRecord              `json:"ExtraRecords,omitempty"`
 }
 
 // PeerChange represents an incremental patch to an existing peer node in MapResponse.
@@ -146,15 +159,24 @@ type PeerChange struct {
 	DiscoKey   string     `json:"DiscoKey,omitempty"`
 }
 
+// UserProfile holds account identity metadata pushed by the control plane.
+type UserProfile struct {
+	ID            int64  `json:"ID"`
+	LoginName     string `json:"LoginName,omitempty"`
+	DisplayName   string `json:"DisplayName,omitempty"`
+	ProfilePicURL string `json:"ProfilePicURL,omitempty"`
+}
+
 // MapResponse represents an update stream frame from POST /machine/map.
 type MapResponse struct {
-	KeepAlive         bool          `json:"KeepAlive,omitempty"`
-	Node              *Node         `json:"Node,omitempty"`
-	Peers             []*Node       `json:"Peers,omitempty"`
-	PeersChanged      []*Node       `json:"PeersChanged,omitempty"`
-	PeersRemoved      []int64       `json:"PeersRemoved,omitempty"`
-	PeersChangedPatch []*PeerChange `json:"PeersChangedPatch,omitempty"`
-	DERPMap           *DERPMap      `json:"DERPMap,omitempty"`
-	DNSConfig         *DNSConfig    `json:"DNSConfig,omitempty"`
-	Domain            string        `json:"Domain,omitempty"`
+	KeepAlive         bool           `json:"KeepAlive,omitempty"`
+	Node              *Node          `json:"Node,omitempty"`
+	Peers             []*Node        `json:"Peers,omitempty"`
+	PeersChanged      []*Node        `json:"PeersChanged,omitempty"`
+	PeersRemoved      []int64        `json:"PeersRemoved,omitempty"`
+	PeersChangedPatch []*PeerChange  `json:"PeersChangedPatch,omitempty"`
+	DERPMap           *DERPMap       `json:"DERPMap,omitempty"`
+	DNSConfig         *DNSConfig     `json:"DNSConfig,omitempty"`
+	UserProfiles      []*UserProfile `json:"UserProfiles,omitempty"`
+	Domain            string         `json:"Domain,omitempty"`
 }

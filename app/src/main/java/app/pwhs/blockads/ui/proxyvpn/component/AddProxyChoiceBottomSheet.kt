@@ -1,7 +1,6 @@
 package app.pwhs.blockads.ui.proxyvpn.component
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +16,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +43,7 @@ fun AddProxyChoiceBottomSheet(
     onDismiss: () -> Unit,
     onImportLink: () -> Unit,
     onImportFile: () -> Unit,
+    onAddCustomWireGuard: () -> Unit = {},
     onAddCustom: () -> Unit,
     onOpenSubscriptions: () -> Unit,
     onOpenProtonVpn: (() -> Unit)? = null,
@@ -96,6 +97,18 @@ fun AddProxyChoiceBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             ChoiceOptionCard(
+                icon = Icons.Default.VpnKey,
+                title = stringResource(R.string.proxy_add_choice_wireguard_manual),
+                desc = stringResource(R.string.proxy_add_choice_wireguard_manual_desc),
+                onClick = {
+                    onDismiss()
+                    onAddCustomWireGuard()
+                }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            ChoiceOptionCard(
                 icon = Icons.Default.Tune,
                 title = stringResource(R.string.proxy_add_choice_custom),
                 desc = stringResource(R.string.proxy_add_choice_custom_desc),
@@ -109,8 +122,8 @@ fun AddProxyChoiceBottomSheet(
 
             ChoiceOptionCard(
                 icon = Icons.Default.RssFeed,
-                title = "Subscriptions",
-                desc = "Import and manage remote node subscription URLs",
+                title = stringResource(R.string.proxy_add_choice_subscriptions),
+                desc = stringResource(R.string.proxy_add_choice_subscriptions_desc),
                 onClick = {
                     onDismiss()
                     onOpenSubscriptions()
@@ -148,9 +161,8 @@ private fun ChoiceOptionCard(
     iconContainerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
 ) {
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     ) {

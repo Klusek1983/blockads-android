@@ -200,8 +200,9 @@ type Engine struct {
 
 	// WireGuard in-tunnel DNS client & AAAA suppression state (when dual-stack
 	// server drops IPv6 while IPv4 is healthy).
-	wgDnsClient    atomic.Pointer[wgTunnelDNSClient]
-	wgSuppressAAAA atomic.Bool
+	wgDnsClient     atomic.Pointer[wgTunnelDNSClient]
+	wgSuppressAAAA  atomic.Bool
+	useWireGuardDNS atomic.Bool
 
 	// UID resolver — supplied by Kotlin. When nil, flow-level UID lookup
 	// falls back to UIDUnknown. Stored on the engine so both the stack
@@ -243,6 +244,12 @@ type Engine struct {
 	standaloneMitmListener  net.Listener
 	standaloneMitmListener6 net.Listener
 	standaloneMitmDone      chan struct{}
+
+	standaloneProxyListener  net.Listener
+	standaloneProxyListener6 net.Listener
+	standaloneProxyDone      chan struct{}
+	standaloneUDPProxyConn   *net.UDPConn
+	standaloneUDPProxyDone   chan struct{}
 
 	// Stats
 	totalQueries   atomic.Int64

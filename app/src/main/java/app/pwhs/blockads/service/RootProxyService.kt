@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -16,6 +17,7 @@ import android.os.IBinder
 import androidx.work.OneTimeWorkRequestBuilder
 import app.pwhs.blockads.MainActivity
 import app.pwhs.blockads.R
+import app.pwhs.blockads.service.vpn.UpstreamDnsResolver
 import kotlinx.coroutines.flow.asStateFlow
 import app.pwhs.blockads.data.datastore.AppPreferences
 import kotlinx.coroutines.flow.first
@@ -147,6 +149,9 @@ class RootProxyService : Service() {
     private lateinit var appNameResolver: AppNameResolver
     private lateinit var foregroundDelegateResolver: RootForegroundDelegateResolver
     private lateinit var goTunnelAdapter: GoTunnelAdapter
+    private lateinit var upstreamDnsResolver: UpstreamDnsResolver
+    private lateinit var configHelper: RootProxyConfigHelper
+    private var liveWatcherJobs: List<Job> = emptyList()
     @Volatile
     private var firewallManager: FirewallManager? = null
 
@@ -165,6 +170,15 @@ class RootProxyService : Service() {
 
     @Volatile
     private var isHttpsFilteringActive: Boolean = false
+
+    @Volatile
+    private var isFilterHttp3Active: Boolean = false
+
+    @Volatile
+    private var isBlockWebRtcActive: Boolean = false
+
+    @Volatile
+    private var isProxyOutboundActive: Boolean = false
 
     @Volatile
     private var activeBrowserUids: List<Int> = emptyList()
@@ -201,6 +215,9 @@ class RootProxyService : Service() {
         override fun onAvailable(network: Network) {
             serviceScope.launch(Dispatchers.IO) {
                 runCatching { goTunnelAdapter.engine.resetDNSConnections() }
+                if (_state.value == VpnState.RUNNING) {
+                    runCatching { upstreamDnsResolver.handleLinkPropertiesChanged(goTunnelAdapter, null) }
+                }
             }
             scheduleNetworkFirewallSync()
         }
@@ -208,8 +225,18 @@ class RootProxyService : Service() {
         override fun onLost(network: Network) {
             serviceScope.launch(Dispatchers.IO) {
                 runCatching { goTunnelAdapter.engine.resetDNSConnections() }
+                if (_state.value == VpnState.RUNNING) {
+                    runCatching { upstreamDnsResolver.handleLinkPropertiesChanged(goTunnelAdapter, null) }
+                }
             }
             scheduleNetworkFirewallSync()
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            if (_state.value != VpnState.RUNNING) return
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching { upstreamDnsResolver.handleLinkPropertiesChanged(goTunnelAdapter, linkProperties) }
+            }
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
@@ -233,6 +260,17 @@ class RootProxyService : Service() {
 
         appNameResolver = AppNameResolver(this)
         foregroundDelegateResolver = RootForegroundDelegateResolver(this)
+        upstreamDnsResolver = UpstreamDnsResolver(this, appPrefs)
+        configHelper = RootProxyConfigHelper(
+            context = this,
+            appPrefs = appPrefs,
+            filterRepo = filterRepo,
+            dnsResolver = upstreamDnsResolver,
+            configDao = koin.getOrNull(),
+            customDnsRuleDao = koin.getOrNull(),
+            firewallRuleDao = firewallRuleDao,
+            geoIpManager = koin.getOrNull(),
+        )
         goTunnelAdapter = GoTunnelAdapter(
             context = this,
             filterRepo = filterRepo,
@@ -260,6 +298,15 @@ class RootProxyService : Service() {
                     if (isLiveWhitelistActive && _state.value == VpnState.RUNNING) {
                         runCatching {
                             IptablesManager.syncDotWhitelistRules(this@RootProxyService, resolved)
+                        }
+                        if (isBlockWebRtcActive) {
+                            runCatching {
+                                IptablesTunnelRules.syncStunRules(
+                                    uid = applicationInfo.uid,
+                                    whitelistUids = resolved,
+                                    blockWebRtc = true,
+                                )
+                            }
                         }
                     }
                     Timber.d("Live-updated Root Proxy whitelisted UIDs (${resolved.size}): $resolved")
@@ -322,19 +369,8 @@ class RootProxyService : Service() {
                 val result = filterRepo.loadAllEnabledFilters()
                 Timber.d("Filters loaded for Root Proxy mode: ${result.getOrDefault(0)} domains")
 
-                // 2. Setup engine parameters
-                val protocol = appPrefs.dnsProtocol.first().name
-                val primary = appPrefs.upstreamDns.first()
-                val fallback = appPrefs.fallbackDns.first()
-                val dohUrl = appPrefs.dohUrl.first()
-                val odohRelayUrl = appPrefs.odohRelayUrl.first()
-                val safeSearch = appPrefs.safeSearchEnabled.first()
-                val youtubeSafe = appPrefs.youtubeRestrictedMode.first()
-                val responseType = appPrefs.dnsResponseType.first()
-
-                goTunnelAdapter.configureDns(protocol, primary, fallback, dohUrl, odohRelayUrl)
-                goTunnelAdapter.configureSafeSearch(safeSearch, youtubeSafe)
-                goTunnelAdapter.setBlockResponseType(responseType)
+                // 2. Setup engine parameters (DNS, Trusted Wi-Fi, Preferred IP, DoH Bypass, HTTPS Browsers)
+                val runtimeConfig = configHelper.configureEngine(goTunnelAdapter)
 
                 // Load firewall rules if enabled
                 val firewallEnabled = appPrefs.firewallEnabled.first()
@@ -364,14 +400,13 @@ class RootProxyService : Service() {
 
                 // 3. Retry loop for Standalone mode and IPTables setup
                 // This is crucial on boot where Magisk `su` might take a few seconds to become available
-                val httpsFiltering = appPrefs.httpsFilteringEnabled.first()
-                val browserPackages = if (httpsFiltering) {
-                    TunnelRuleLoader.loadPresetBrowsers(this@RootProxyService).toSet()
-                } else emptySet()
-                val browserUids = browserPackages.mapNotNull { pkg ->
-                    runCatching { packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull()
-                }.distinct()
+                val httpsFiltering = runtimeConfig.httpsFiltering
+                val browserPackages = runtimeConfig.browserPackages
+                val browserUids = runtimeConfig.browserUids
                 isHttpsFilteringActive = httpsFiltering
+                isFilterHttp3Active = runtimeConfig.filterHttp3
+                isBlockWebRtcActive = runtimeConfig.blockWebRtc
+                isProxyOutboundActive = runtimeConfig.proxyOutboundActive
                 activeBrowserUids = browserUids
                 activeHttpsBrowserPackages = browserPackages
                 isIpv4TproxyActive = false
@@ -385,10 +420,15 @@ class RootProxyService : Service() {
                     ensureRootShell = IptablesManager::ensureRootShell,
                     startEngine = {
                         val dnsOk = goTunnelAdapter.startStandalone(port = 15353)
+                        if (dnsOk) {
+                            goTunnelAdapter.startTransparentProxy(IptablesTunnelRules.LOCAL_TUNNEL_TCP_PORT)
+                            goTunnelAdapter.startStandaloneUDPProxy(IptablesTunnelRules.LOCAL_TUNNEL_UDP_LOOPBACK_PORT)
+                        }
                         if (dnsOk && httpsFiltering) {
                             val certDir = filesDir.absolutePath
                             goTunnelAdapter.engine.startStackMitm(certDir)
                             goTunnelAdapter.engine.setMitmAllowedUIDs(browserUids.joinToString(","))
+                            goTunnelAdapter.engine.setFilterHttp3(runtimeConfig.filterHttp3)
                             TunnelRuleLoader.loadExtraPassthrough(this@RootProxyService, goTunnelAdapter.engine)
                             goTunnelAdapter.startTransparentMitm(port = 15354)
                         }
@@ -466,7 +506,17 @@ class RootProxyService : Service() {
                             browserUids = browserUids,
                             ipv6TproxyActive = isIpv6TproxyActive,
                             ipv4TproxyActive = isIpv4TproxyActive,
+                            blockQuic = runtimeConfig.filterHttp3,
+                            blockWebRtc = runtimeConfig.blockWebRtc,
                         )
+                        if (ok && (runtimeConfig.proxyOutboundActive || runtimeConfig.tailscaleEnabled)) {
+                            val initialSpec = configHelper.buildInitialTunnelSpec(
+                                goTunnelAdapter = goTunnelAdapter,
+                                whitelistUids = whitelistedUids,
+                                proxyOutboundActive = runtimeConfig.proxyOutboundActive,
+                            )
+                            IptablesTunnelRules.syncTunnelRules(initialSpec)
+                        }
                         isIpv4TproxyActive = isIpv4TproxyActive && IptablesManager.lastIpv4TproxyActive
                         isIpv6TproxyActive = isIpv6TproxyActive && IptablesManager.lastIpv6TproxyActive
                         isLiveWhitelistActive = isIpv4TproxyActive
@@ -477,12 +527,16 @@ class RootProxyService : Service() {
                         ok
                     },
                     stopEngine = {
+                        configHelper.tailscaleCoordinator.stopMonitor()
+                        IptablesTunnelRules.clearActiveSpec()
                         RootTproxyClient.onDisconnected = null
                         RootTproxyClient.stop(this@RootProxyService)
                         sessionUidToken = ""
                         isIpv4TproxyActive = false
                         isIpv6TproxyActive = false
                         isLiveWhitelistActive = false
+                        isBlockWebRtcActive = false
+                        isProxyOutboundActive = false
                         goTunnelAdapter.stop()
                     },
                 )
@@ -507,7 +561,16 @@ class RootProxyService : Service() {
                 appNameResolver.startSnapshotter(serviceScope)
 
                 _state.value = VpnState.RUNNING
+                SystemUiSyncHelper.syncAll(this@RootProxyService)
                 registerNetworkCallback()
+                liveWatcherJobs.forEach { it.cancel() }
+                liveWatcherJobs = configHelper.startLiveWatchers(
+                    scope = serviceScope,
+                    goTunnelAdapter = goTunnelAdapter,
+                    whitelistUidsProvider = { whitelistedUids },
+                    proxyOutboundActiveProvider = { isProxyOutboundActive },
+                    canUseRootServiceTproxy = IptablesManager.shell === app.pwhs.blockads.utils.LibsuRootShell,
+                )
                 appPrefs.setVpnEnabled(true)
                 if (!preserveUptimeOnRestart || startTimestamp == 0L) {
                     startTimestamp = System.currentTimeMillis()
@@ -537,6 +600,8 @@ class RootProxyService : Service() {
         watchdogJob?.cancel()
         cancelNetworkFirewallSync()
         unregisterNetworkCallback()
+        liveWatcherJobs.forEach { it.cancel() }
+        liveWatcherJobs = emptyList()
         stopNotificationUpdates()
         appNameResolver.stopSnapshotter()
         lastSyncedBlockedUids = null
@@ -545,6 +610,8 @@ class RootProxyService : Service() {
 
         serviceScope.launch(Dispatchers.IO) {
             // Teardown iptables rules off the main thread to avoid UI jank
+            configHelper.tailscaleCoordinator.stopMonitor()
+            IptablesTunnelRules.clearActiveSpec()
             if (!iptablesTornDown) {
                 IptablesManager.teardownRules()
                 iptablesTornDown = true
@@ -556,11 +623,15 @@ class RootProxyService : Service() {
             isIpv4TproxyActive = false
             isIpv6TproxyActive = false
             isLiveWhitelistActive = false
+            isFilterHttp3Active = false
+            isBlockWebRtcActive = false
+            isProxyOutboundActive = false
             activeHttpsBrowserPackages = emptySet()
             goTunnelAdapter.stop()
             appPrefs.setVpnEnabled(false)
             startTimestamp = 0L
             _state.value = VpnState.STOPPED
+            SystemUiSyncHelper.syncAll(this@RootProxyService)
 
             withContext(Dispatchers.Main) {
                 if (showPausedNotification) {
@@ -606,6 +677,8 @@ class RootProxyService : Service() {
         watchdogJob?.cancel()
         cancelNetworkFirewallSync()
         unregisterNetworkCallback()
+        liveWatcherJobs.forEach { it.cancel() }
+        liveWatcherJobs = emptyList()
         stopNotificationUpdates()
         appNameResolver.stopSnapshotter()
         lastSyncedBlockedUids = null
@@ -613,6 +686,8 @@ class RootProxyService : Service() {
 
         serviceScope.launch(Dispatchers.IO) {
             // Stop IPv6 TPROXY relay & Go engine
+            configHelper.tailscaleCoordinator.stopMonitor()
+            IptablesTunnelRules.clearActiveSpec()
             RootTproxyClient.onDisconnected = null
             RootTproxyClient.stop(this@RootProxyService)
             sessionUidToken = ""
@@ -620,6 +695,9 @@ class RootProxyService : Service() {
             isIpv4TproxyActive = false
             isIpv6TproxyActive = false
             isLiveWhitelistActive = false
+            isFilterHttp3Active = false
+            isBlockWebRtcActive = false
+            isProxyOutboundActive = false
             activeHttpsBrowserPackages = emptySet()
             goTunnelAdapter.stop()
 
@@ -632,6 +710,7 @@ class RootProxyService : Service() {
             // Restart
             preserveUptimeOnRestart = true
             _state.value = VpnState.STOPPED
+            SystemUiSyncHelper.syncAll(this@RootProxyService)
             startProxy()
         }
     }
@@ -683,6 +762,8 @@ class RootProxyService : Service() {
                                 browserUids = activeBrowserUids,
                                 ipv6TproxyActive = isIpv6TproxyActive,
                                 ipv4TproxyActive = isIpv4TproxyActive,
+                                blockQuic = isFilterHttp3Active,
+                                blockWebRtc = isBlockWebRtcActive,
                             )
                             isIpv4TproxyActive = isIpv4TproxyActive && IptablesManager.lastIpv4TproxyActive
                             isIpv6TproxyActive = isIpv6TproxyActive && IptablesManager.lastIpv6TproxyActive
@@ -764,6 +845,8 @@ class RootProxyService : Service() {
                     browserUids = activeBrowserUids,
                     ipv6TproxyActive = false,
                     ipv4TproxyActive = false,
+                    blockQuic = isFilterHttp3Active,
+                    blockWebRtc = isBlockWebRtcActive,
                 )
                 if (ok) {
                     iptablesTornDown = false
@@ -955,17 +1038,24 @@ class RootProxyService : Service() {
         watchdogJob?.cancel()
         cancelNetworkFirewallSync()
         unregisterNetworkCallback()
+        liveWatcherJobs.forEach { it.cancel() }
+        liveWatcherJobs = emptyList()
         stopNotificationUpdates()
         lastSyncedBlockedUids = null
         missingBlockedPackages.clear()
         if (::appNameResolver.isInitialized) appNameResolver.stopSnapshotter()
         if (::foregroundDelegateResolver.isInitialized) foregroundDelegateResolver.clearCache()
+        if (::configHelper.isInitialized) configHelper.tailscaleCoordinator.stopMonitor()
+        IptablesTunnelRules.clearActiveSpec()
         RootTproxyClient.onDisconnected = null
         RootTproxyClient.stop(this)
         sessionUidToken = ""
         isIpv4TproxyActive = false
         isIpv6TproxyActive = false
         isLiveWhitelistActive = false
+        isFilterHttp3Active = false
+        isBlockWebRtcActive = false
+        isProxyOutboundActive = false
         activeHttpsBrowserPackages = emptySet()
         val adapterToStop = if (::goTunnelAdapter.isInitialized) goTunnelAdapter else null
         val shouldTeardown = !iptablesTornDown
@@ -1047,7 +1137,10 @@ class RootProxyService : Service() {
         builder
             .setContentTitle(getString(R.string.vpn_notification_title))
             .setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(
+                if (isRunning) R.drawable.ic_notif_shield_active
+                else R.drawable.ic_notif_shield_connecting
+            )
             .setOnlyAlertOnce(true)
             .setContentIntent(pendingIntent)
 
@@ -1109,7 +1202,7 @@ class RootProxyService : Service() {
         val notification = builder
             .setContentTitle(getString(R.string.vpn_paused_title))
             .setContentText(getString(R.string.vpn_paused_text))
-            .setSmallIcon(R.drawable.ic_shield_off)
+            .setSmallIcon(R.drawable.ic_notif_shield_paused)
             .setOngoing(false)
             .setContentIntent(pendingIntent)
             .addAction(
@@ -1160,7 +1253,7 @@ class RootProxyService : Service() {
             .setContentTitle(getString(R.string.root_proxy_start_failed_title))
             .setContentText(getString(R.string.root_proxy_start_failed_text))
             .setStyle(Notification.BigTextStyle().bigText(getString(R.string.root_proxy_start_failed_text)))
-            .setSmallIcon(R.drawable.ic_shield_off)
+            .setSmallIcon(R.drawable.ic_notif_shield_error)
             .setOngoing(false)
             .setContentIntent(pendingIntent)
             .addAction(

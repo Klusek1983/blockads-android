@@ -8,7 +8,9 @@ import app.pwhs.blockads.data.datastore.AppPreferences
 import app.pwhs.blockads.service.AdBlockVpnService
 import app.pwhs.blockads.service.ServiceController
 import app.pwhs.blockads.service.VpnState
+import app.pwhs.blockads.service.tailscale.TaildropTransferManager
 import app.pwhs.blockads.service.tailscale.TailscalePeerNotifier
+import app.pwhs.blockads.utils.AnalyticsTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,7 +31,8 @@ import org.koin.core.component.inject
 import timber.log.Timber
 
 class TailscaleViewModel(
-    application: Application
+    application: Application,
+    private val taildropTransferManager: TaildropTransferManager,
 ) : AndroidViewModel(application), KoinComponent {
 
     private val appPrefs: AppPreferences by inject()
@@ -49,6 +52,15 @@ class TailscaleViewModel(
 
     init {
         loadPreferences()
+        observeTransferState()
+    }
+
+    private fun observeTransferState() {
+        viewModelScope.launch {
+            taildropTransferManager.currentTransfer.collect { transfer ->
+                _uiState.update { it.copy(activeTransfer = transfer) }
+            }
+        }
     }
 
     private fun loadPreferences() {
@@ -65,7 +77,7 @@ class TailscaleViewModel(
             val pinned = appPrefs.tailscale.getPinnedPeerIdsSnapshot()
             val tdUri = appPrefs.tailscale.getTaildropDirUriSnapshot()
             val tdName = appPrefs.tailscale.getTaildropDirNameSnapshot()
-            val isVpnRunning = AdBlockVpnService.isRunning
+            val isVpnRunning = ServiceController.isAnyRunning
 
             _uiState.update {
                 it.copy(
@@ -88,7 +100,7 @@ class TailscaleViewModel(
                 )
             }
             if (enabled && hasKeys && isVpnRunning) {
-                val adapter = AdBlockVpnService.activeTunnelAdapter
+                val adapter = ServiceController.activeTunnelAdapter
                 if (adapter != null && !adapter.isTailscaleActive()) {
                     syncActiveSession(stateJson)
                 }
@@ -98,7 +110,7 @@ class TailscaleViewModel(
             }
 
             viewModelScope.launch {
-                AdBlockVpnService.state.collect { vpnState ->
+                ServiceController.activeState.collect { vpnState ->
                     val running = vpnState == VpnState.RUNNING
                     val restarting = vpnState == VpnState.RESTARTING || vpnState == VpnState.STARTING
                     _uiState.update { state ->
@@ -159,6 +171,9 @@ class TailscaleViewModel(
             is TailscaleUiIntent.SetTaildropDirectory -> setTaildropDirectory(intent.uri, intent.displayName)
             is TailscaleUiIntent.ResetTaildropDirectory -> resetTaildropDirectory()
             is TailscaleUiIntent.SendFileToPeer -> sendFileToPeer(intent.peer, intent.uri)
+            is TailscaleUiIntent.CancelFileTransfer -> taildropTransferManager.cancelCurrent()
+            is TailscaleUiIntent.RetryFileTransfer -> { taildropTransferManager.retryLast() }
+            is TailscaleUiIntent.DismissTransferStatus -> taildropTransferManager.dismissFinished()
             is TailscaleUiIntent.CopyToClipboard -> copyToClipboard(intent.text, intent.label)
         }
     }
@@ -166,10 +181,11 @@ class TailscaleViewModel(
     private fun toggleTailscale(enabled: Boolean) {
         viewModelScope.launch {
             appPrefs.tailscale.setEnabled(enabled)
+            AnalyticsTracker.trackFeatureToggle(AnalyticsTracker.TrackedFeature.TAILSCALE, enabled)
             val stateJson = appPrefs.tailscale.getStateJsonSnapshot()
             val hasKeys = stateJson.contains("node_key") && stateJson.contains("machine_key")
 
-            val isVpnRunning = AdBlockVpnService.activeTunnelAdapter != null
+            val isVpnRunning = ServiceController.activeTunnelAdapter != null
             _uiState.update {
                 it.copy(
                     isEnabled = enabled,
@@ -180,8 +196,8 @@ class TailscaleViewModel(
                 if (!hasKeys) {
                     signInWithBrowser()
                 } else if (isVpnRunning) {
-                    val adapter = AdBlockVpnService.activeTunnelAdapter
-                    if (adapter != null && appPrefs.excludeLan.first()) {
+                    val adapter = ServiceController.activeTunnelAdapter
+                    if (adapter != null && AdBlockVpnService.isRunning && appPrefs.excludeLan.first()) {
                         AdBlockVpnService.requestRestart(getApplication<Application>().applicationContext)
                     } else {
                         syncActiveSession(stateJson)
@@ -190,10 +206,10 @@ class TailscaleViewModel(
                 }
             } else {
                 pollJob?.cancel()
-                val adapter = AdBlockVpnService.activeTunnelAdapter
+                val adapter = ServiceController.activeTunnelAdapter
                 adapter?.stopTailscale()
                 _uiState.update { it.copy(connectionState = "DISCONNECTED") }
-                if (adapter != null && appPrefs.excludeLan.first()) {
+                if (adapter != null && AdBlockVpnService.isRunning && appPrefs.excludeLan.first()) {
                     AdBlockVpnService.requestRestart(getApplication<Application>().applicationContext)
                 }
             }
@@ -419,7 +435,7 @@ class TailscaleViewModel(
         viewModelScope.launch {
             appPrefs.tailscale.setExitNodeId(nodeId)
             _uiState.update { it.copy(activeExitNodeId = nodeId) }
-            val adapter = AdBlockVpnService.activeTunnelAdapter
+            val adapter = ServiceController.activeTunnelAdapter
             if (adapter != null) {
                 adapter.setTailscaleExitNode(nodeId)
             } else {
@@ -432,7 +448,7 @@ class TailscaleViewModel(
         viewModelScope.launch {
             appPrefs.tailscale.setAdvertiseExitNode(enabled)
             _uiState.update { it.copy(advertiseExitNode = enabled) }
-            val adapter = AdBlockVpnService.activeTunnelAdapter
+            val adapter = ServiceController.activeTunnelAdapter
             if (adapter != null) {
                 adapter.setTailscaleAdvertiseExitNode(enabled)
             } else {
@@ -445,7 +461,7 @@ class TailscaleViewModel(
         viewModelScope.launch {
             appPrefs.tailscale.setAdblockEnabled(enabled)
             _uiState.update { it.copy(adblockEnabled = enabled) }
-            val adapter = AdBlockVpnService.activeTunnelAdapter
+            val adapter = ServiceController.activeTunnelAdapter
             if (adapter != null) {
                 adapter.setTailscaleAdBlockEnabled(enabled)
             } else {
@@ -459,7 +475,7 @@ class TailscaleViewModel(
             pollJob?.cancel()
             authEngine?.stopTailscale()
             authEngine = null
-            AdBlockVpnService.activeTunnelAdapter?.stopTailscale()
+            ServiceController.activeTunnelAdapter?.stopTailscale()
             appPrefs.tailscale.setEnabled(false)
             appPrefs.tailscale.setStateJson("")
             appPrefs.tailscale.setAuthKey("")
@@ -503,73 +519,8 @@ class TailscaleViewModel(
     }
 
     private fun sendFileToPeer(peer: TailscalePeer, uri: android.net.Uri) {
-        val adapter = AdBlockVpnService.activeTunnelAdapter ?: return
-        val app = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.IO) {
-            val fileName = resolveFileName(app, uri)
-            _uiState.update { it.copy(isSendingFile = true, sendingFileName = fileName) }
-            val tempDir = java.io.File(app.cacheDir, "taildrop_out").apply { mkdirs() }
-            val tempFile = java.io.File(tempDir, "send_${System.currentTimeMillis()}_$fileName")
-            try {
-                app.contentResolver.openInputStream(uri)?.use { input ->
-                    tempFile.outputStream().use { output -> input.copyTo(output) }
-                } ?: error("Cannot open selected file")
-
-                val target = peer.id.toString()
-                adapter.sendTailscaleFile(target, fileName, tempFile.absolutePath)
-                    .onSuccess {
-                        _uiEffect.emit(
-                            TailscaleUiEffect.ShowSnackbar(
-                                app.getString(R.string.tailscale_send_file_success, fileName, peer.name)
-                            )
-                        )
-                    }
-                    .onFailure { err ->
-                        _uiEffect.emit(
-                            TailscaleUiEffect.ShowSnackbar(
-                                app.getString(
-                                    R.string.tailscale_send_file_failed,
-                                    fileName,
-                                    err.message ?: "Unknown error"
-                                )
-                            )
-                        )
-                    }
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to send Taildrop file")
-                _uiEffect.emit(
-                    TailscaleUiEffect.ShowSnackbar(
-                        app.getString(
-                            R.string.tailscale_send_file_failed,
-                            fileName,
-                            e.message ?: "Unknown error"
-                        )
-                    )
-                )
-            } finally {
-                tempFile.delete()
-                _uiState.update { it.copy(isSendingFile = false, sendingFileName = null) }
-            }
-        }
-    }
-
-    private fun resolveFileName(app: Application, uri: android.net.Uri): String {
-        app.contentResolver.query(
-            uri,
-            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) {
-                    val name = cursor.getString(idx)
-                    if (!name.isNullOrBlank()) return name
-                }
-            }
-        }
-        return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "file"
+        val shortName = peer.name.substringBefore('.').ifBlank { peer.name }
+        taildropTransferManager.startSend(peer.id, shortName, uri)
     }
 
     private fun pingPeer(peerId: Long, target: String) {
@@ -585,31 +536,61 @@ class TailscaleViewModel(
                 )
             }
 
-            val adapter = AdBlockVpnService.activeTunnelAdapter
+            val adapter = ServiceController.activeTunnelAdapter
             val rawJson = adapter?.pingTailscalePeer(target) ?: ""
             var rtt: Long? = null
+            var isDirect: Boolean? = null
+            var relay: String? = null
             var errorStr: String? = null
             if (rawJson.isNotEmpty()) {
                 val obj = JSONObject(rawJson)
                 if (obj.has("latency_ms")) {
                     rtt = obj.optLong("latency_ms")
+                    isDirect = obj.optBoolean("direct", false)
+                    relay = obj.optString("relay").takeIf { it.isNotBlank() }
                 } else if (obj.has("error")) {
-                    errorStr = obj.optString("error")
+                    val rawError = obj.optString("error")
+                    errorStr = mapPingError(rawError)
                 }
             } else {
-                errorStr = "Tunnel not active"
+                errorStr = getApplication<Application>().getString(R.string.tailscale_vpn_not_running)
             }
 
             _uiState.update { state ->
                 val updated = state.peers.map {
-                    if (it.id == peerId) it.copy(isPingLoading = false, lastPingMs = rtt, pingError = errorStr) else it
+                    if (it.id == peerId) {
+                        it.copy(
+                            isPingLoading = false,
+                            lastPingMs = rtt,
+                            lastPingDirect = isDirect,
+                            lastPingRelay = relay,
+                            pingError = errorStr,
+                        )
+                    } else {
+                        it
+                    }
                 }
                 state.copy(
                     peers = updated,
                     selectedPeerForDetail = state.selectedPeerForDetail?.takeIf { it.id == peerId }
-                        ?.copy(isPingLoading = false, lastPingMs = rtt, pingError = errorStr) ?: state.selectedPeerForDetail
+                        ?.copy(
+                            isPingLoading = false,
+                            lastPingMs = rtt,
+                            lastPingDirect = isDirect,
+                            lastPingRelay = relay,
+                            pingError = errorStr,
+                        ) ?: state.selectedPeerForDetail
                 )
             }
+        }
+    }
+
+    private fun mapPingError(raw: String): String {
+        val lower = raw.lowercase()
+        return if (lower.contains("timeout") || lower.contains("timed out") || lower.contains("no reply") || lower.contains("deadline exceeded")) {
+            getApplication<Application>().getString(R.string.tailscale_ping_no_reply)
+        } else {
+            raw
         }
     }
 
@@ -630,14 +611,14 @@ class TailscaleViewModel(
 
     private suspend fun pollStatusOnce() = withContext(Dispatchers.IO) {
         if (isHandingOffSession) return@withContext
-        val vpnState = AdBlockVpnService.state.value
+        val vpnState = ServiceController.currentStateValue()
         if (authEngine == null && (vpnState == VpnState.RESTARTING || vpnState == VpnState.STARTING)) {
             return@withContext
         }
         try {
             // When actively authenticating via authEngine, poll authEngine first.
             // Otherwise, query active VPN tunnel adapter.
-            val adapter = AdBlockVpnService.activeTunnelAdapter
+            val adapter = ServiceController.activeTunnelAdapter
             if (authEngine == null &&
                 vpnState == VpnState.RUNNING &&
                 _uiState.value.isEnabled &&
@@ -699,10 +680,10 @@ class TailscaleViewModel(
             }
 
             val isNowConnected = parsed.state == "CONNECTED"
-            val adapter = AdBlockVpnService.activeTunnelAdapter
+            val adapter = ServiceController.activeTunnelAdapter
             val engineBooting = authEngine == null &&
                 _uiState.value.isEnabled &&
-                AdBlockVpnService.state.value == VpnState.RUNNING &&
+                ServiceController.currentStateValue() == VpnState.RUNNING &&
                 (adapter == null || !adapter.isEngineRunning())
             val effectiveState = if (parsed.state == "DISCONNECTED" && engineBooting) {
                 "CONNECTING"
@@ -726,6 +707,9 @@ class TailscaleViewModel(
                     isLoggedIn = it.isLoggedIn || isNowConnected,
                     selfIp = parsed.selfIp ?: it.selfIp,
                     magicDnsName = parsed.magicDnsName.ifEmpty { it.magicDnsName },
+                    userLoginName = parsed.userLoginName.ifEmpty { it.userLoginName },
+                    userDisplayName = parsed.userDisplayName.ifEmpty { it.userDisplayName },
+                    userProfilePicUrl = parsed.userProfilePicUrl.ifEmpty { it.userProfilePicUrl },
                     peers = parsed.peers,
                     exitNodes = parsed.exitNodes,
                     activeExitNodeId = if (staleExitCleared) 0L else it.activeExitNodeId,
@@ -736,7 +720,7 @@ class TailscaleViewModel(
             if (staleExitCleared) {
                 viewModelScope.launch {
                     appPrefs.tailscale.setExitNodeId(0L)
-                    AdBlockVpnService.activeTunnelAdapter?.setTailscaleExitNode(0L)
+                    ServiceController.activeTunnelAdapter?.setTailscaleExitNode(0L)
                 }
             }
 
@@ -763,8 +747,8 @@ class TailscaleViewModel(
             appPrefs.tailscale.setStateJson(activeState)
         }
         appPrefs.tailscale.setEnabled(true)
-        val adapter = AdBlockVpnService.activeTunnelAdapter
-        val vpnRunning = adapter != null || AdBlockVpnService.isRunning
+        val adapter = ServiceController.activeTunnelAdapter
+        val vpnRunning = adapter != null || ServiceController.isAnyRunning
         _uiState.update {
             it.copy(
                 isEnabled = true,
@@ -775,7 +759,7 @@ class TailscaleViewModel(
             )
         }
         _uiEffect.emit(TailscaleUiEffect.AuthSuccess)
-        if (adapter != null && appPrefs.excludeLan.first()) {
+        if (adapter != null && AdBlockVpnService.isRunning && appPrefs.excludeLan.first()) {
             AdBlockVpnService.requestRestart(getApplication<Application>().applicationContext)
         } else if (adapter != null) {
             syncActiveSession(activeState)
@@ -787,7 +771,7 @@ class TailscaleViewModel(
     }
 
     private suspend fun syncActiveSession(stateJson: String? = null) {
-        val adapter = AdBlockVpnService.activeTunnelAdapter ?: return
+        val adapter = ServiceController.activeTunnelAdapter ?: return
         val stateToUse = stateJson ?: appPrefs.tailscale.getStateJsonSnapshot()
         val controlUrl = appPrefs.tailscale.getControlUrlSnapshot()
         val authKey = appPrefs.tailscale.getAuthKeySnapshot()

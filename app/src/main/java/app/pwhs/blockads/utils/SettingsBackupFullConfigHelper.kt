@@ -162,6 +162,9 @@ internal object SettingsBackupFullConfigHelper {
                 accentColor = appPrefs.accentColor.firstOrNull() ?: AppPreferences.ACCENT_GREEN,
                 showBottomNavLabels = appPrefs.showBottomNavLabels.firstOrNull() ?: true,
                 bottomNavSecondaryTab = appPrefs.bottomNavSecondaryTab.firstOrNull() ?: AppPreferences.BOTTOM_NAV_TAB_AUTO,
+                bottomNavTabs = appPrefs.bottomNavTabs.firstOrNull(),
+                bottomNavLabelMode = appPrefs.bottomNavLabelMode.firstOrNull() ?: AppPreferences.NAV_LABEL_MODE_ALWAYS,
+                bottomNavStartTab = appPrefs.bottomNavStartTab.firstOrNull() ?: "home",
                 navRailPosition = appPrefs.navRailPosition.firstOrNull() ?: AppPreferences.NAV_POSITION_LEFT,
                 floatingCapsuleNav = appPrefs.floatingCapsuleNav.firstOrNull() ?: true,
                 liquidGlassPreset = appPrefs.liquidGlassPreset.firstOrNull() ?: AppPreferences.GLASS_PRESET_BALANCED,
@@ -237,12 +240,9 @@ internal object SettingsBackupFullConfigHelper {
 
         if (BackupCategory.HTTPS_FILTERING in categories) {
             val https = config.https
-            val isProxyRouting = effectiveRoutingMode == AppPreferences.ROUTING_MODE_PROXY_VPN ||
-                effectiveRoutingMode == AppPreferences.ROUTING_MODE_WIREGUARD ||
-                effectiveRoutingMode == AppPreferences.ROUTING_MODE_SHADOWSOCKS
-            val canEnableHttps = https.enabled && !isProxyRouting && isHttpsCaInstalled()
+            val canEnableHttps = https.enabled && isHttpsCaInstalled()
             if (https.enabled && !canEnableHttps) {
-                Timber.w("Backup requested HTTPS filtering but CA cert is missing or proxy VPN conflicts; keeping disabled")
+                Timber.w("Backup requested HTTPS filtering but CA cert is missing; keeping disabled")
             }
             appPrefs.setHttpsFilteringEnabled(canEnableHttps)
             appPrefs.setFilterHttp3(https.filterHttp3)
@@ -305,14 +305,19 @@ internal object SettingsBackupFullConfigHelper {
             appPrefs.setGeoIpAutoUpdate(filters.geoIpAutoUpdate)
             appPrefs.setFilterBuildMode(filters.filterBuildMode)
             appPrefs.filter.setCustomFilterTags(filters.customFilterTags.toSet())
+            val existingFilters = filterListDao.getAllSync().toMutableList()
             filters.customFilterLists.forEach { f ->
-                val existing = filterListDao.getByUrl(f.url) ?: filterListDao.getByOriginalUrl(f.url)
+                val existing = ProfileUnifiedConfigHelper.findMatchingFilter(existingFilters, f.url, f.name)
+                    ?: filterListDao.getByUrl(f.url)
+                    ?: filterListDao.getByOriginalUrl(f.url)
                 if (existing != null) {
                     if (existing.isEnabled != f.isEnabled) {
                         filterListDao.setEnabled(existing.id, f.isEnabled)
                     }
                 } else {
-                    filterListDao.insert(FilterList(name = f.name, url = f.url, isEnabled = f.isEnabled, isBuiltIn = false))
+                    val inserted = FilterList(name = f.name, url = f.url, isEnabled = f.isEnabled, isBuiltIn = false)
+                    val newId = filterListDao.insert(inserted)
+                    existingFilters.add(inserted.copy(id = newId))
                 }
             }
         }
@@ -369,8 +374,12 @@ internal object SettingsBackupFullConfigHelper {
             appPrefs.setThemeMode(app.themeMode)
             appPrefs.setAppLanguage(app.appLanguage)
             appPrefs.setAccentColor(app.accentColor)
-            appPrefs.setShowBottomNavLabels(app.showBottomNavLabels)
+            val resolvedLabelMode = app.bottomNavLabelMode
+                ?: if (app.showBottomNavLabels) AppPreferences.NAV_LABEL_MODE_ALWAYS else AppPreferences.NAV_LABEL_MODE_HIDDEN
+            appPrefs.setBottomNavLabelMode(resolvedLabelMode)
             appPrefs.setBottomNavSecondaryTab(app.bottomNavSecondaryTab)
+            appPrefs.setBottomNavTabs(app.bottomNavTabs)
+            appPrefs.setBottomNavStartTab(app.bottomNavStartTab.ifBlank { "home" })
             appPrefs.setNavRailPosition(app.navRailPosition)
             appPrefs.setFloatingCapsuleNav(app.floatingCapsuleNav)
             appPrefs.setLiquidGlassPreset(app.liquidGlassPreset)

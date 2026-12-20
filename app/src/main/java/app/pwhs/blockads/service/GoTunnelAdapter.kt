@@ -65,6 +65,8 @@ class GoTunnelAdapter(
 
     fun setSplitDNSZones(zones: String) = engine.setSplitDNSZones(zones)
 
+    fun setUseWireGuardDns(enabled: Boolean) = engine.setUseWireGuardDNS(enabled)
+
     fun configureSafeSearch(safeSearchEnabled: Boolean, youtubeRestricted: Boolean) {
         engine.setSafeSearch(safeSearchEnabled)
         engine.setYouTubeRestricted(youtubeRestricted)
@@ -250,9 +252,7 @@ class GoTunnelAdapter(
 
         val mitmMode = httpsFilteringEnabled &&
             certDir.isNotEmpty() &&
-            wgConfigJson.isEmpty() &&
-            proxyConfigJson.isEmpty() &&
-            ssConfigJson.isEmpty()
+            wgConfigJson.isEmpty()
         engine.setUseTcpStack(mitmMode)
 
         if (mitmMode) {
@@ -431,6 +431,24 @@ class GoTunnelAdapter(
     fun sendTailscaleFile(target: String, fileName: String, filePath: String): Result<Unit> =
         runCatching { engine.sendTailscaleFile(target, fileName, filePath) }
 
+    fun sendTailscaleFileWithProgress(
+        transferId: String,
+        target: String,
+        fileName: String,
+        filePath: String,
+        onProgress: (bytesSent: Long, totalBytes: Long) -> Unit,
+    ): Result<Unit> = runCatching {
+        val cb = object : tunnel.TaildropSendProgressCallback {
+            override fun onProgress(id: String, bytesSent: Long, totalBytes: Long) {
+                onProgress(bytesSent, totalBytes)
+            }
+        }
+        engine.sendTailscaleFileWithProgress(transferId, target, fileName, filePath, cb)
+    }
+
+    fun cancelTailscaleFileTransfer(transferId: String): Boolean =
+        runCatching { engine.cancelTailscaleFileTransfer(transferId) }.getOrDefault(false)
+
     fun startTailscaleAuth(host: String): String =
         runCatching { engine.startTailscaleAuth(host) }.getOrDefault("")
 
@@ -465,4 +483,25 @@ class GoTunnelAdapter(
 
     fun isTailscaleActive(): Boolean =
         runCatching { engine.isTailscaleActive }.getOrDefault(false)
+
+    fun getTailscaleRoutesJson(): String =
+        runCatching { engine.tailscaleRoutesJSON }.getOrDefault("")
+
+    fun startTransparentProxy(port: Int): Boolean = runCatching {
+        engine.startTransparentProxy(port.toLong())
+        true
+    }.onFailure { Timber.e(it, "Failed to start transparent TCP proxy on port $port") }.getOrDefault(false)
+
+    fun stopTransparentProxy() {
+        runCatching { engine.stopTransparentProxy() }
+    }
+
+    fun startStandaloneUDPProxy(port: Int): Boolean = runCatching {
+        engine.startStandaloneUDPProxy(port.toLong())
+        true
+    }.onFailure { Timber.e(it, "Failed to start standalone UDP proxy on port $port") }.getOrDefault(false)
+
+    fun stopStandaloneUDPProxy() {
+        runCatching { engine.stopStandaloneUDPProxy() }
+    }
 }

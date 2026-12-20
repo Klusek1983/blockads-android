@@ -359,9 +359,25 @@ val appModule = module {
             dnsLeakRepository = get()
         )
     }
+    single {
+        app.pwhs.blockads.service.tailscale.TaildropTransferManager(
+            context = androidContext()
+        )
+    }
     viewModel {
         app.pwhs.blockads.ui.tailscale.TailscaleViewModel(
-            application = androidApplication()
+            application = androidApplication(),
+            taildropTransferManager = get(),
+        )
+    }
+    viewModel {
+        app.pwhs.blockads.ui.updates.UpdatesViewModel(
+            updateController = get(),
+            filterListRepository = get(),
+            filterListDao = get(),
+            geoIpManager = get(),
+            aiModelDownloadManager = get(),
+            appPrefs = get(),
         )
     }
 }

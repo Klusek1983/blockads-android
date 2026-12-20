@@ -35,8 +35,8 @@ android {
         applicationId = "app.pwhs.blockads"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2017
-        versionName = "7.3.0-beta.5"
+        versionCode = 2018
+        versionName = "7.3.0-beta.6"
     }
 
     flavorDimensions += "distribution"
@@ -225,6 +225,9 @@ dependencies {
     }
 
     // Testing
+    testImplementation(libs.junit)
+    testImplementation(libs.mockk)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)

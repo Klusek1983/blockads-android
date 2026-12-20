@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import app.pwhs.blockads.BuildConfig
+import app.pwhs.blockads.utils.AnalyticsTracker
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -19,14 +20,19 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentLength
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.io.File
+import java.lang.ref.WeakReference
 
 class GitHubUpdateController(
     private val context: Context,
@@ -46,6 +52,12 @@ class GitHubUpdateController(
     override val supportsChannelSelection: Boolean = true
 
     private var lastReleasePageUrl: String = ""
+    @Volatile
+    private var lastAvailableInfo: UpdateInfo? = null
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val notifier = UpdateDownloadNotifier(context)
+    @Volatile
+    private var activeDownloadJob: Job? = null
 
     override suspend fun checkForUpdate(channel: UpdateChannel, manual: Boolean) {
         if (_state.value is UpdateState.Downloading) return
@@ -70,6 +82,11 @@ class GitHubUpdateController(
             }
         }.getOrElse { error ->
             Timber.w(error, "GitHub update check failed")
+            AnalyticsTracker.trackUpdate(
+                AnalyticsTracker.UpdateComponent.APP,
+                AnalyticsTracker.UpdateOutcome.FAILED,
+                channel = channel.id,
+            )
             if (manual) {
                 _state.value = UpdateState.Error(error.message ?: "Unable to check for updates")
                 _dialogVisible.value = true
@@ -78,8 +95,6 @@ class GitHubUpdateController(
             }
             return
         }
-
-        prefs.setLastUpdateCheckMs(System.currentTimeMillis())
 
         val candidate = releases
             .filter { VersionComparator.matchesChannel(it, channel) }
@@ -100,6 +115,12 @@ class GitHubUpdateController(
             }
 
         if (candidate == null) {
+            prefs.setLastUpdateCheckMs(System.currentTimeMillis())
+            AnalyticsTracker.trackUpdate(
+                AnalyticsTracker.UpdateComponent.APP,
+                AnalyticsTracker.UpdateOutcome.UP_TO_DATE,
+                channel = channel.id,
+            )
             _state.value = if (manual) UpdateState.UpToDate else UpdateState.Idle
             return
         }
@@ -111,6 +132,7 @@ class GitHubUpdateController(
         }
 
         if (!manual && prefs.getSkippedUpdateVersion() == skipKey) {
+            prefs.setLastUpdateCheckMs(System.currentTimeMillis())
             _state.value = UpdateState.Idle
             return
         }
@@ -144,7 +166,10 @@ class GitHubUpdateController(
             releasePageUrl = candidate.htmlUrl,
         )
 
+        // Keep auto-check unthrottled while an unskipped update is still pending so restarts re-surface it.
+        prefs.setLastUpdateCheckMs(0L)
         _bannerDismissed.value = false
+        lastAvailableInfo = info
         val cachedApk = findValidCachedApk(info)
         if (cachedApk != null) {
             cleanupOldApks(updatesDir(), keepFileName = cachedApk.name)
@@ -153,6 +178,11 @@ class GitHubUpdateController(
                 info = info,
             )
         } else {
+            AnalyticsTracker.trackUpdate(
+                AnalyticsTracker.UpdateComponent.APP,
+                AnalyticsTracker.UpdateOutcome.AVAILABLE,
+                channel = channel.id,
+            )
             _state.value = UpdateState.Available(info)
         }
         _dialogVisible.value = manual || info.isImmediate
@@ -190,17 +220,26 @@ class GitHubUpdateController(
     }
 
     private suspend fun downloadAndInstall(activity: Activity, info: UpdateInfo) {
+        if (activeDownloadJob?.isActive == true) {
+            activeDownloadJob?.join()
+            return
+        }
+
         lastReleasePageUrl = info.releasePageUrl
+        lastAvailableInfo = info
         _dialogVisible.value = true
+        _bannerDismissed.value = false
+        notifier.resetThrottle()
 
-        val updatesDir = updatesDir().apply { mkdirs() }
-        val targetFile = cachedApkFile(updatesDir, info)
-        val tempFile = File(updatesDir, "${targetFile.name}.part")
-        cleanupOldApks(updatesDir, keepFileName = targetFile.name)
-        tempFile.delete()
+        val activityRef = WeakReference(activity)
+        val job = downloadScope.launch {
+            val updatesDir = updatesDir().apply { mkdirs() }
+            val targetFile = cachedApkFile(updatesDir, info)
+            val tempFile = File(updatesDir, "${targetFile.name}.part")
+            cleanupOldApks(updatesDir, keepFileName = targetFile.name)
+            tempFile.delete()
 
-        runCatching {
-            withContext(Dispatchers.IO) {
+            runCatching {
                 httpClient.prepareGet(info.downloadUrl) {
                     header(HttpHeaders.UserAgent, "BlockAds-Android/${BuildConfig.VERSION_NAME}")
                 }.execute { response ->
@@ -228,6 +267,8 @@ class GitHubUpdateController(
                                 downloadedBytes = downloaded,
                                 totalBytes = totalBytes,
                             )
+                            val percent = (progress * 100f).toInt().coerceIn(0, 100)
+                            notifier.notifyProgress(info.versionName, percent, downloaded, totalBytes)
                         }
                     }
                 }
@@ -236,16 +277,36 @@ class GitHubUpdateController(
                     tempFile.copyTo(targetFile, overwrite = true)
                     tempFile.delete()
                 }
+            }.onSuccess {
+                _state.value = UpdateState.Downloaded(targetFile.absolutePath, info)
+                notifier.notifyReadyToInstall(info.versionName, targetFile)
+                val act = activityRef.get()
+                if (act != null && !act.isFinishing && !act.isDestroyed && _dialogVisible.value) {
+                    installApk(act, targetFile)
+                }
+            }.onFailure { error ->
+                tempFile.delete()
+                notifier.cancel()
+                if (error is kotlinx.coroutines.CancellationException) {
+                    _state.value = lastAvailableInfo?.let { UpdateState.Available(it) } ?: UpdateState.Idle
+                    return@onFailure
+                }
+                Timber.e(error, "APK download failed")
+                _state.value = UpdateState.Error(error.message ?: "APK download failed")
+                _dialogVisible.value = true
             }
-        }.onSuccess {
-            _state.value = UpdateState.Downloaded(targetFile.absolutePath, info)
-            installApk(activity, targetFile)
-        }.onFailure { error ->
-            Timber.e(error, "APK download failed")
-            tempFile.delete()
-            _state.value = UpdateState.Error(error.message ?: "APK download failed")
-            _dialogVisible.value = true
         }
+        activeDownloadJob = job
+        // Joining keeps startUpdate() suspending for callers/tests while detaching download lifecycle from UI scope.
+        job.join()
+    }
+
+    override fun cancelDownload() {
+        activeDownloadJob?.cancel()
+        activeDownloadJob = null
+        notifier.cancel()
+        _dialogVisible.value = false
+        _state.value = lastAvailableInfo?.let { UpdateState.Available(it) } ?: UpdateState.Idle
     }
 
     override fun completeUpdate() = Unit

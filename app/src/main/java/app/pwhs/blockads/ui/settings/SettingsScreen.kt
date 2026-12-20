@@ -1,6 +1,7 @@
 package app.pwhs.blockads.ui.settings
 
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,9 +40,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pwhs.blockads.BuildConfig
 import app.pwhs.blockads.R
@@ -60,7 +64,16 @@ import app.pwhs.blockads.ui.dnsprovider.DnsProviderScreen
 import app.pwhs.blockads.ui.httpsfiltering.HttpsFilteringScreen
 import app.pwhs.blockads.ui.event.UiEventEffect
 import app.pwhs.blockads.ui.logs.dialog.ConfirmClearLogDialog
+import app.pwhs.blockads.ui.settings.component.AddWidgetsBottomSheet
 import app.pwhs.blockads.ui.settings.component.AdvancedSection
+import app.pwhs.blockads.ui.settings.component.SentryFeedbackBottomSheet
+import app.pwhs.blockads.ui.settings.component.SettingsSearchBar
+import app.pwhs.blockads.ui.settings.component.SettingsSearchResults
+import app.pwhs.blockads.ui.settings.component.SettingsTopBarActions
+import app.pwhs.blockads.ui.settings.component.SupportBottomSheet
+import app.pwhs.blockads.ui.settings.component.rememberSettingsSearchItems
+import app.pwhs.blockads.utils.FeedbackType
+import app.pwhs.blockads.utils.LogcatExporter
 import app.pwhs.blockads.ui.settings.component.ApplicationsSection
 import app.pwhs.blockads.ui.settings.component.CommunitySection
 import app.pwhs.blockads.ui.settings.component.ConfirmResetSettingsDialog
@@ -104,12 +117,31 @@ fun SettingsScreen(
     onNavigateToGeoIp: () -> Unit = { },
     onNavigateToAiShield: () -> Unit = { },
     onNavigateToFilterSetup: () -> Unit = { },
+    onNavigateToFirewall: () -> Unit = { },
+    onNavigateToDomainRules: () -> Unit = { },
+    onNavigateToUpdates: () -> Unit = { },
     hasVpnInBottomBar: Boolean = false,
     hasFilterInBottomBar: Boolean = false,
+    hasFirewallInBottomBar: Boolean = true,
+    hasDomainRulesInBottomBar: Boolean = true,
     externalDetailPane: SettingsDetailPane? = null,
     onExternalDetailPaneConsumed: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val openDonate = {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, "https://github.com/sponsors/pass-with-high-score".toUri()),
+            )
+        }
+        Unit
+    }
     val autoReconnect by viewModel.autoReconnect.collectAsStateWithLifecycle()
+    var showWidgetsSheet by remember { mutableStateOf(false) }
+    var showSupportSheet by remember { mutableStateOf(false) }
+    var feedbackInitialType by remember { mutableStateOf<FeedbackType?>(null) }
     val autoUpdateEnabled by viewModel.autoUpdateEnabled.collectAsStateWithLifecycle()
     val autoUpdateFrequency by viewModel.autoUpdateFrequency.collectAsStateWithLifecycle()
     val autoUpdateWifiOnly by viewModel.autoUpdateWifiOnly.collectAsStateWithLifecycle()
@@ -184,6 +216,114 @@ fun SettingsScreen(
             }
         }
 
+        BackHandler(enabled = searchQuery.isNotEmpty()) {
+            searchQuery = ""
+        }
+
+        val openImportBackup = {
+            try {
+                importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            } catch (e: ActivityNotFoundException) {
+                Timber.w(e, "ActivityNotFoundException on OpenDocument for settings import")
+            }
+        }
+        val searchItems = rememberSettingsSearchItems(
+            autoReconnect = autoReconnect,
+            safeSearchEnabled = safeSearchEnabled,
+            youtubeRestrictedMode = youtubeRestrictedMode,
+            aiDomainShieldEnabled = aiDomainShieldEnabled,
+            dnsResponseType = dnsResponseType,
+            upstreamDNS = upstreamDNS,
+            routingMode = routingMode,
+            excludeLan = excludeLan,
+            autoUpdateEnabled = autoUpdateEnabled,
+            autoUpdateWifiOnly = autoUpdateWifiOnly,
+            filterBuildMode = filterBuildMode,
+            logRetentionDays = logRetentionDays,
+            dailySummaryEnabled = dailySummaryEnabled,
+            milestoneNotificationsEnabled = milestoneNotificationsEnabled,
+            homeTipsEnabled = homeTipsEnabled,
+            crashReportingEnabled = crashReportingEnabled,
+            hideFromRecents = hideFromRecents,
+            diagnosticLoggingEnabled = diagnosticLoggingEnabled,
+            onSetAutoReconnect = { viewModel.setAutoReconnect(it) },
+            onSetSafeSearchEnabled = { viewModel.setSafeSearchEnabled(it) },
+            onSetYoutubeRestrictedMode = { viewModel.setYoutubeRestrictedMode(it) },
+            onNavigateToAiShield = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.AI_SHIELD else onNavigateToAiShield()
+            },
+            onShowDnsResponseTypeDialog = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.DNS_RESPONSE_TYPE else showDnsResponseTypeDialog = true
+            },
+            onNavigateToDNSProvider = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.DNS_PROVIDER else onNavigateToDNSProvider()
+            },
+            onSetRoutingMode = { viewModel.setRoutingModeEnabled(it) },
+            onNavigateToHttpsFiltering = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.HTTPS_FILTERING else onNavigateToHttpsFiltering()
+            },
+            onNavigateToWireGuardImport = onNavigateToWireGuardImport,
+            onNavigateToTailscale = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.TAILSCALE else onNavigateToTailscale()
+            },
+            onNavigateToAppManagement = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.APP_MANAGEMENT else onNavigateToAppManagement()
+            },
+            onNavigateToFirewall = onNavigateToFirewall,
+            onNavigateToTrustedNetworks = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.TRUSTED_NETWORKS else onNavigateToTrustedNetworks()
+            },
+            onSetExcludeLan = { viewModel.setExcludeLan(it) },
+            onNavigateToFilterSetup = onNavigateToFilterSetup,
+            onNavigateToDomainRules = onNavigateToDomainRules,
+            onSetAutoUpdateEnabled = { viewModel.setAutoUpdateEnabled(it) },
+            onSetAutoUpdateWifiOnly = { viewModel.setAutoUpdateWifiOnly(it) },
+            onOpenFrequency = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.UPDATE_FREQUENCY else searchQuery = ""
+            },
+            onOpenNotification = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.UPDATE_NOTIFICATION else searchQuery = ""
+            },
+            onOpenBuildMode = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.BUILD_MODE else searchQuery = ""
+            },
+            onNavigateToGeoIp = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.GEO_IP else onNavigateToGeoIp()
+            },
+            onNavigateToTheme = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.APPEARANCE_THEME else onNavigateToTheme()
+            },
+            onNavigateToNavigation = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.APPEARANCE_NAVIGATION else onNavigateToNavigation()
+            },
+            onNavigateToLanguage = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.APPEARANCE_LANGUAGE else onNavigateToLanguage()
+            },
+            onOpenWidgetsSheet = { showWidgetsSheet = true },
+            onSetDailySummaryEnabled = { viewModel.setDailySummaryEnabled(it) },
+            onSetMilestoneNotificationsEnabled = { viewModel.setMilestoneNotificationsEnabled(it) },
+            onSetHomeTipsEnabled = { viewModel.setHomeTipsEnabled(it) },
+            onSetHideFromRecents = { viewModel.setHideFromRecents(it) },
+            onSetCrashReportingEnabled = { viewModel.setCrashReportingEnabled(it) },
+            onSetDiagnosticLoggingEnabled = { viewModel.setDiagnosticLoggingEnabled(it) },
+            onExportLogs = {
+                LogcatExporter.exportAndShare(context, resources.getString(R.string.settings_export_logs_chooser_title))
+            },
+            onExportBackup = { showExportSheet = true },
+            onImportBackup = openImportBackup,
+            onOpenLogRetention = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.LOG_RETENTION else showRetentionDialog = true
+            },
+            onClearLogs = { showClearConfirm = true },
+            onResetSettings = { showResetConfirm = true },
+            onOpenSupportSheet = { showSupportSheet = true },
+            onNavigateToUpdates = onNavigateToUpdates,
+            onNavigateToAbout = {
+                if (isListDetail) activeDetailPane = SettingsDetailPane.ABOUT else onNavigateToAbout()
+            },
+            onOpenDonate = openDonate,
+        )
+
             val settingsListContent: @Composable (Modifier) -> Unit = { listModifier ->
                 Column(
                     modifier = listModifier
@@ -191,6 +331,18 @@ fun SettingsScreen(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
+                    SettingsSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+
+                    if (searchQuery.isNotBlank()) {
+                        SettingsSearchResults(
+                            query = searchQuery,
+                            items = searchItems,
+                        )
+                    } else {
                     ProtectionSection(
                         autoReconnect = autoReconnect,
                         safeSearchEnabled = safeSearchEnabled,
@@ -241,6 +393,8 @@ fun SettingsScreen(
                             if (isListDetail) activeDetailPane = SettingsDetailPane.TRUSTED_NETWORKS
                             else onNavigateToTrustedNetworks()
                         },
+                        showFirewallSetting = !hasFirewallInBottomBar,
+                        onNavigateToFirewall = onNavigateToFirewall,
                         excludeLan = excludeLan,
                         onSetExcludeLan = { viewModel.setExcludeLan(it) }
                     )
@@ -253,7 +407,9 @@ fun SettingsScreen(
                         autoUpdateEnabled = autoUpdateEnabled,
                         filterBuildMode = filterBuildMode,
                         showFilterListSetting = !hasFilterInBottomBar,
+                        showDomainRulesSetting = !hasDomainRulesInBottomBar,
                         onNavigateToFilterSetup = onNavigateToFilterSetup,
+                        onNavigateToDomainRules = onNavigateToDomainRules,
                         onSetFilterBuildMode = { viewModel.setFilterBuildMode(it) },
                         onSetAutoUpdateWifiOnly = { viewModel.setAutoUpdateWifiOnly(it) },
                         onSetAutoUpdateFrequency = { viewModel.setAutoUpdateFrequency(it) },
@@ -286,7 +442,8 @@ fun SettingsScreen(
                         onNavigateToLanguage = {
                             if (isListDetail) activeDetailPane = SettingsDetailPane.APPEARANCE_LANGUAGE
                             else onNavigateToLanguage()
-                        }
+                        },
+                        onOpenWidgetsSheet = { showWidgetsSheet = true }
                     )
 
                     NotificationsSection(
@@ -336,6 +493,8 @@ fun SettingsScreen(
                             if (isListDetail) activeDetailPane = SettingsDetailPane.ABOUT
                             else onNavigateToAbout()
                         },
+                        onNavigateToUpdates = onNavigateToUpdates,
+                        onOpenSupportSheet = { showSupportSheet = true },
                         onOpenUpdateChannel = if (isListDetail) {
                             { activeDetailPane = SettingsDetailPane.UPDATE_CHANNEL }
                         } else null
@@ -355,6 +514,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             fontWeight = FontWeight.Medium
                         )
+                    }
                     }
 
                     Spacer(modifier = Modifier.navigationBarsPadding())
@@ -381,6 +541,12 @@ fun SettingsScreen(
                                     Text(
                                         stringResource(R.string.settings_title),
                                         fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                actions = {
+                                    SettingsTopBarActions(
+                                        onOpenSupport = { showSupportSheet = true },
+                                        onDonateClick = openDonate,
                                     )
                                 },
                                 windowInsets = WindowInsets(0, 0, 0, 0),
@@ -429,6 +595,12 @@ fun SettingsScreen(
                                 Text(
                                     stringResource(R.string.settings_title),
                                     fontWeight = FontWeight.Bold
+                                )
+                            },
+                            actions = {
+                                SettingsTopBarActions(
+                                    onOpenSupport = { showSupportSheet = true },
+                                    onDonateClick = openDonate,
                                 )
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
@@ -516,6 +688,24 @@ fun SettingsScreen(
                     viewModel.dismissPendingImport()
                     viewModel.importSettings(inspection.uri, categories)
                 }
+            )
+        }
+
+        if (showWidgetsSheet) {
+            AddWidgetsBottomSheet(onDismiss = { showWidgetsSheet = false })
+        }
+
+        if (showSupportSheet) {
+            SupportBottomSheet(
+                onOpenFeedback = { type -> feedbackInitialType = type },
+                onDismiss = { showSupportSheet = false },
+            )
+        }
+
+        feedbackInitialType?.let { type ->
+            SentryFeedbackBottomSheet(
+                initialType = type,
+                onDismiss = { feedbackInitialType = null },
             )
         }
     }

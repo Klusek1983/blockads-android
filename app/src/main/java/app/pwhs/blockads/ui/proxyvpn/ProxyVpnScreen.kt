@@ -83,6 +83,7 @@ fun ProxyVpnScreen(
     onEditProfile: (String) -> Unit,
     onEditProxyProfile: (String) -> Unit = {},
     onAddCustomProxy: () -> Unit = {},
+    onAddCustomWireGuard: () -> Unit = {},
     onOpenProtonVpn: (() -> Unit)? = null,
     onNavigateToVpnSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -165,19 +166,24 @@ fun ProxyVpnScreen(
 
     val supportNeedHelpLabel = stringResource(R.string.support_need_help)
     val supportSubTitle = stringResource(R.string.support_error_subscription_title)
+    val supportWgTitle = stringResource(R.string.wireguard_config_invalid_title)
     LaunchedEffect(error) {
-        error?.let { errText ->
+        error?.let { err ->
             val result = snackbarHostState.showSnackbar(
-                message = errText,
+                message = err.message,
                 actionLabel = supportNeedHelpLabel,
                 duration = androidx.compose.material3.SnackbarDuration.Long
             )
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                val title = when (err.category) {
+                    ProxyVpnErrorCategory.SUBSCRIPTION -> supportSubTitle
+                    ProxyVpnErrorCategory.WIREGUARD_CONFIG -> supportWgTitle
+                }
                 supportError = app.pwhs.blockads.ui.common.SupportErrorInfo(
-                    title = supportSubTitle,
-                    message = errText,
-                    details = "Error: $errText",
-                    errorType = "PROXY_SUBSCRIPTION"
+                    title = title,
+                    message = err.message,
+                    details = "Error: ${err.message}",
+                    errorType = err.category.wire
                 )
             }
             viewModel.clearError()
@@ -424,6 +430,7 @@ fun ProxyVpnScreen(
             onDismiss = { showAddChoiceSheet = false },
             onImportLink = { showAddProxyDialog = true },
             onImportFile = { filePickerLauncher.launch(arrayOf("*/*")) },
+            onAddCustomWireGuard = onAddCustomWireGuard,
             onAddCustom = onAddCustomProxy,
             onOpenSubscriptions = { showSubscriptionsSheet = true },
             onOpenProtonVpn = onOpenProtonVpn

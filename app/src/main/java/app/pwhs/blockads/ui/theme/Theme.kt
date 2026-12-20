@@ -2,6 +2,7 @@ package app.pwhs.blockads.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -14,13 +15,13 @@ import app.pwhs.blockads.data.datastore.AppPreferences
 
 private val DarkColorScheme = darkColorScheme(
     primary = NeonGreen,
-    onPrimary = Color.Black,
-    primaryContainer = NeonGreenDim,
-    onPrimaryContainer = Color.White,
+    onPrimary = DarkOnPrimaryInk,
+    primaryContainer = DarkPrimaryContainer,
+    onPrimaryContainer = DarkOnPrimaryContainer,
     secondary = AccentBlue,
-    onSecondary = Color.Black,
-    secondaryContainer = AccentBlueDim,
-    onSecondaryContainer = Color.White,
+    onSecondary = DarkOnPrimaryInk,
+    secondaryContainer = DarkSecondaryContainer,
+    onSecondaryContainer = DarkOnSecondaryContainer,
     tertiary = DangerRed,
     background = DarkBackground,
     onBackground = TextPrimary,
@@ -33,20 +34,26 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainer = Color(0xFF161B22),
     surfaceContainerHigh = Color(0xFF21262D),
     surfaceContainerHighest = Color(0xFF30363D),
+    inverseSurface = Color(0xFF21262D),
+    inverseOnSurface = TextPrimary,
+    inversePrimary = NeonGreenDim,
     outline = TextTertiary,
+    outlineVariant = DarkOutlineVariant,
     error = DangerRed,
-    onError = Color.White
+    onError = Color(0xFF3B090C),
+    errorContainer = DarkErrorContainer,
+    onErrorContainer = DarkOnErrorContainer,
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = NeonGreenDim,
+    primary = Color(0xFF1B7F37),
     onPrimary = Color.White,
-    primaryContainer = NeonGreen,
-    onPrimaryContainer = Color.Black,
+    primaryContainer = LightPrimaryContainer,
+    onPrimaryContainer = LightOnPrimaryContainer,
     secondary = AccentBlueDim,
     onSecondary = Color.White,
-    secondaryContainer = AccentBlue,
-    onSecondaryContainer = Color.Black,
+    secondaryContainer = LightSecondaryContainer,
+    onSecondaryContainer = LightOnSecondaryContainer,
     tertiary = DangerRedDim,
     background = LightBackground,
     onBackground = LightTextPrimary,
@@ -59,64 +66,88 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainer = Color(0xFFEFF2F5),
     surfaceContainerHigh = Color(0xFFE6EAEF),
     surfaceContainerHighest = Color(0xFFDDE3EA),
+    inverseSurface = Color(0xFF1E293B),
+    inverseOnSurface = Color.White,
+    inversePrimary = NeonGreen,
     outline = LightTextSecondary,
+    outlineVariant = LightOutlineVariant,
     error = DangerRedDim,
-    onError = Color.White
+    onError = Color.White,
+    errorContainer = LightErrorContainer,
+    onErrorContainer = LightOnErrorContainer,
 )
 
 private val OledColorScheme = darkColorScheme(
     primary = NeonGreen,
-    onPrimary = Color.Black,
-    primaryContainer = NeonGreenDim,
-    onPrimaryContainer = Color.White,
+    onPrimary = DarkOnPrimaryInk,
+    primaryContainer = Color(0xFF0E2918),
+    onPrimaryContainer = DarkOnPrimaryContainer,
     secondary = AccentBlue,
-    onSecondary = Color.Black,
-    secondaryContainer = AccentBlueDim,
-    onSecondaryContainer = Color.White,
+    onSecondary = DarkOnPrimaryInk,
+    secondaryContainer = Color(0xFF10203A),
+    onSecondaryContainer = DarkOnSecondaryContainer,
     tertiary = DangerRed,
     background = Color.Black,
     onBackground = TextPrimary,
-    surface = Color.Black,
+    surface = Color(0xFF0E0E10),
     onSurface = TextPrimary,
-    surfaceVariant = Color(0xFF121212),
+    surfaceVariant = Color(0xFF1A1A1E),
     onSurfaceVariant = TextSecondary,
     surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color.Black,
-    surfaceContainer = Color(0xFF0A0A0A),
-    surfaceContainerHigh = Color(0xFF121212),
-    surfaceContainerHighest = Color(0xFF1E1E1E),
-    outline = Color(0xFF2E2E2E),
+    surfaceContainerLow = Color(0xFF0B0B0D),
+    surfaceContainer = Color(0xFF121215),
+    surfaceContainerHigh = Color(0xFF1A1A1F),
+    surfaceContainerHighest = Color(0xFF25252B),
+    inverseSurface = Color(0xFF1A1A1F),
+    inverseOnSurface = TextPrimary,
+    inversePrimary = NeonGreenDim,
+    outline = Color(0xFF44444C),
+    outlineVariant = Color(0xFF34343C),
     error = DangerRed,
-    onError = Color.White
+    onError = Color(0xFF3B090C),
+    errorContainer = DarkErrorContainer,
+    onErrorContainer = DarkOnErrorContainer,
 )
 
-/**
- * Returns a pair of (primary, primaryDim) colors for the given accent color key.
- */
-private fun getAccentColors(accentColor: String): Pair<Color, Color> {
-    return when {
-        accentColor == AppPreferences.ACCENT_BLUE -> AccentBluePreset to AccentBluePresetDim
-        accentColor == AppPreferences.ACCENT_PURPLE -> AccentPurple to AccentPurpleDim
-        accentColor == AppPreferences.ACCENT_ORANGE -> AccentOrange to AccentOrangeDim
-        accentColor == AppPreferences.ACCENT_PINK -> AccentPink to AccentPinkDim
-        accentColor == AppPreferences.ACCENT_TEAL -> AccentTeal to AccentTealDim
-        accentColor == AppPreferences.ACCENT_GREY -> AccentGrey to AccentGreyDim
-        accentColor.startsWith("custom_#") -> {
-            try {
-                val hex = accentColor.removePrefix("custom_")
-                val primary = Color(android.graphics.Color.parseColor(hex))
-                // Generate a dimmed variant by darkening the color ~20%
-                val hsv = FloatArray(3)
-                android.graphics.Color.colorToHSV(android.graphics.Color.parseColor(hex), hsv)
-                hsv[2] = (hsv[2] * 0.8f).coerceIn(0f, 1f)
-                val dimmed = Color(android.graphics.Color.HSVToColor(hsv))
-                primary to dimmed
-            } catch (_: Exception) {
-                AccentGreen to AccentGreenDim
-            }
-        }
-        else -> AccentGreen to AccentGreenDim // default green
+private fun getAccentSeed(accentColor: String): Color = when {
+    accentColor == AppPreferences.ACCENT_BLUE -> AccentBluePreset
+    accentColor == AppPreferences.ACCENT_PURPLE -> AccentPurple
+    accentColor == AppPreferences.ACCENT_ORANGE -> AccentOrange
+    accentColor == AppPreferences.ACCENT_PINK -> AccentPink
+    accentColor == AppPreferences.ACCENT_TEAL -> AccentTeal
+    accentColor == AppPreferences.ACCENT_GREY -> AccentGrey
+    accentColor.startsWith("custom_#") ->
+        AccentPaletteBuilder.parseHexColorOrNull(accentColor.removePrefix("custom_")) ?: AccentGreen
+    else -> AccentGreen
+}
+
+internal fun resolveColorScheme(
+    themeMode: String,
+    accentColor: String,
+    darkTheme: Boolean,
+): ColorScheme {
+    val isOled = themeMode == AppPreferences.THEME_OLED
+    val baseScheme = when {
+        isOled -> OledColorScheme
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
     }
+    if (accentColor == AppPreferences.ACCENT_GREEN || accentColor == AppPreferences.ACCENT_DYNAMIC) {
+        return baseScheme
+    }
+    val tokens = AccentPaletteBuilder.buildAccentTokens(
+        seed = getAccentSeed(accentColor),
+        darkTheme = darkTheme,
+        surface = baseScheme.surface,
+        background = baseScheme.background,
+    )
+    return baseScheme.copy(
+        primary = tokens.primary,
+        onPrimary = tokens.onPrimary,
+        primaryContainer = tokens.primaryContainer,
+        onPrimaryContainer = tokens.onPrimaryContainer,
+        inversePrimary = tokens.inversePrimary,
+    )
 }
 
 @Composable
@@ -131,41 +162,30 @@ fun BlockadsTheme(
         AppPreferences.THEME_LIGHT -> false
         else -> isSystemInDarkTheme()
     }
-    val baseDarkScheme = if (isOled) OledColorScheme else DarkColorScheme
 
-    val colorScheme = when {
-        // Dynamic Color (Material You) — Android 12+
-        accentColor == AppPreferences.ACCENT_DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            val dynamic = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (isOled) {
-                dynamic.copy(
-                    background = Color.Black,
-                    surface = Color.Black,
-                    surfaceVariant = Color(0xFF121212)
-                )
-            } else {
-                dynamic
-            }
+    val colorScheme = if (accentColor == AppPreferences.ACCENT_DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        val dynamic = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        if (isOled) {
+            dynamic.copy(
+                background = Color.Black,
+                surface = Color(0xFF0E0E10),
+                surfaceVariant = Color(0xFF1A1A1E),
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color(0xFF0B0B0D),
+                surfaceContainer = Color(0xFF121215),
+                surfaceContainerHigh = Color(0xFF1A1A1F),
+                surfaceContainerHighest = Color(0xFF25252B),
+                inverseSurface = Color(0xFF1A1A1F),
+                inverseOnSurface = TextPrimary,
+                outline = Color(0xFF44444C),
+                outlineVariant = Color(0xFF34343C),
+            )
+        } else {
+            dynamic
         }
-        // Preset or custom accent colors
-        accentColor != AppPreferences.ACCENT_GREEN && accentColor != AppPreferences.ACCENT_DYNAMIC -> {
-            val (primary, primaryDim) = getAccentColors(accentColor)
-            if (darkTheme) {
-                baseDarkScheme.copy(
-                    primary = primary,
-                    primaryContainer = primaryDim
-                )
-            } else {
-                LightColorScheme.copy(
-                    primary = primaryDim,
-                    primaryContainer = primary
-                )
-            }
-        }
-        // Default green
-        darkTheme -> baseDarkScheme
-        else -> LightColorScheme
+    } else {
+        resolveColorScheme(themeMode = themeMode, accentColor = accentColor, darkTheme = darkTheme)
     }
 
     ThemeCrossFade(themeKey = "$themeMode:$accentColor") {

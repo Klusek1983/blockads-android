@@ -101,45 +101,7 @@ class StatisticsViewModel(
         },
         allFiltersFlow
     ) { rawStats, filterLists ->
-        val filterMap = filterLists.associateBy { it.id.toString() }
-        val aggregated = mutableMapOf<String, Int>()
-
-        for (raw in rawStats) {
-            val parts = raw.blockedBy.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            if (parts.isEmpty()) continue
-            for (part in parts) {
-                aggregated[part] = (aggregated[part] ?: 0) + raw.count
-            }
-        }
-
-        aggregated.map { (key, count) ->
-            val filter = filterMap[key]
-            if (filter != null) {
-                BlockReasonStat(
-                    reasonKey = key,
-                    displayName = filter.name,
-                    count = count,
-                    filterId = filter.id,
-                    category = filter.category
-                )
-            } else {
-                val (name, cat) = when (key.lowercase()) {
-                    "custom", "custom_rule" -> "Custom Rules" to "CUSTOM"
-                    "security" -> "Security Protection" to "SECURITY"
-                    "firewall", "connection" -> "App Firewall" to "FIREWALL"
-                    "upstream_dns" -> "Upstream DNS" to "DNS"
-                    "filter_list", "ad" -> "Ad & Tracker Filter" to "AD"
-                    else -> key to ""
-                }
-                BlockReasonStat(
-                    reasonKey = key,
-                    displayName = name,
-                    count = count,
-                    filterId = null,
-                    category = cat
-                )
-            }
-        }.sortedByDescending { it.count }
+        BlockReasonAggregator.aggregate(rawStats, filterLists)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val totalCount: StateFlow<Int> = dnsLogDao.getTotalCount()

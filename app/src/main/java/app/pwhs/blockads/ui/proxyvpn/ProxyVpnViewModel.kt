@@ -55,7 +55,7 @@ class ProxyVpnViewModel(
         httpClient = httpClient,
         scope = viewModelScope,
         emitEvent = { _events.emit(it) },
-        onError = { _error.value = it },
+        onError = { _error.value = ProxyVpnError(it, ProxyVpnErrorCategory.SUBSCRIPTION) },
         onRequestRestart = { ServiceController.requestRestart(getApplication()) }
     )
 
@@ -168,8 +168,8 @@ class ProxyVpnViewModel(
     private val _isPingingAll = MutableStateFlow(false)
     val isPingingAll: StateFlow<Boolean> = _isPingingAll.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _error = MutableStateFlow<ProxyVpnError?>(null)
+    val error: StateFlow<ProxyVpnError?> = _error.asStateFlow()
 
     private val _events = MutableSharedFlow<ProxyVpnUiEvent>()
     val events: SharedFlow<ProxyVpnUiEvent> = _events.asSharedFlow()
@@ -193,12 +193,12 @@ class ProxyVpnViewModel(
                 _activeSsProfileId.value = active ?: list.firstOrNull()?.id
             }.launchIn(viewModelScope)
 
-        combine(appPrefs.routingMode, appPrefs.activeProxyType) { m, t -> m to t }
+        combine(appPrefs.routingMode, appPrefs.activeProxyType, appPrefs.rootOutboundProxyEnabled) { m, t, r ->
+            Triple(m, t, r)
+        }
             .distinctUntilChanged()
-            .onEach { (mode, type) ->
-                _isProxyActive.value = mode == AppPreferences.ROUTING_MODE_PROXY_VPN ||
-                    mode == AppPreferences.ROUTING_MODE_WIREGUARD ||
-                    mode == AppPreferences.ROUTING_MODE_SHADOWSOCKS
+            .onEach { (mode, type, rootProxyOn) ->
+                _isProxyActive.value = app.pwhs.blockads.domain.RoutingCapabilities.isProxyTunnelActive(mode, rootProxyOn)
                 _activeProxyType.value = type
                 networkInfoDelegate.refreshAfterVpnToggle()
             }.launchIn(viewModelScope)
@@ -216,7 +216,6 @@ class ProxyVpnViewModel(
 
     private suspend fun disableHttpsFilteringIfNeeded() {
         if (appPrefs.getHttpsFilteringEnabledSnapshot()) {
-            appPrefs.setHttpsFilteringEnabled(false)
             _events.emit(ProxyVpnUiEvent.HttpsFilteringDisabled)
         }
     }
@@ -224,14 +223,29 @@ class ProxyVpnViewModel(
     fun toggleProxyVpn() {
         viewModelScope.launch {
             val currentlyActive = _isProxyActive.value
+            val currentMode = appPrefs.getRoutingModeSnapshot()
+            val isRoot = currentMode == AppPreferences.ROUTING_MODE_ROOT
             if (currentlyActive) {
-                appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_DIRECT)
+                if (isRoot) {
+                    appPrefs.setRootOutboundProxyEnabled(false)
+                } else {
+                    appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_DIRECT)
+                }
                 _events.emit(ProxyVpnUiEvent.ProxyVpnToggled(false))
             } else {
-                disableHttpsFilteringIfNeeded()
                 val targetType = if (_selectedTab.value == 1) AppPreferences.PROXY_TYPE_SHADOWSOCKS else AppPreferences.PROXY_TYPE_WIREGUARD
-                appPrefs.setActiveProxyType(targetType)
-                appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_PROXY_VPN)
+                if (targetType == AppPreferences.PROXY_TYPE_WIREGUARD) {
+                    disableHttpsFilteringIfNeeded()
+                    appPrefs.setActiveProxyType(targetType)
+                    appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_PROXY_VPN)
+                } else {
+                    appPrefs.setActiveProxyType(targetType)
+                    if (isRoot) {
+                        appPrefs.setRootOutboundProxyEnabled(true)
+                    } else {
+                        appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_PROXY_VPN)
+                    }
+                }
                 _events.emit(ProxyVpnUiEvent.ProxyVpnToggled(true))
             }
             ServiceController.requestRestart(getApplication())
@@ -250,7 +264,7 @@ class ProxyVpnViewModel(
         viewModelScope.launch {
             val profile = _wgProfiles.value.firstOrNull { it.id == id } ?: return@launch
             profile.configIssue?.let { issue ->
-                _error.value = fixFirstMessage(profile, issue)
+                _error.value = ProxyVpnError(fixFirstMessage(profile, issue), ProxyVpnErrorCategory.WIREGUARD_CONFIG)
                 return@launch
             }
             disableHttpsFilteringIfNeeded()
@@ -286,7 +300,10 @@ class ProxyVpnViewModel(
                     ServiceController.requestRestart(getApplication())
                 }
             } catch (e: Exception) {
-                _error.value = e.message ?: "Failed to import configuration"
+                _error.value = ProxyVpnError(
+                    message = e.message ?: "Failed to import configuration",
+                    category = ProxyVpnErrorCategory.WIREGUARD_CONFIG,
+                )
             } finally {
                 _isLoadingWg.value = false
             }
@@ -348,10 +365,13 @@ class ProxyVpnViewModel(
     fun setActiveProxyProfile(id: String) {
         viewModelScope.launch {
             val profile = _proxyProfiles.value.firstOrNull { it.id == id } ?: return@launch
-            disableHttpsFilteringIfNeeded()
             appPrefs.setActiveProxyProfileId(id)
             appPrefs.setActiveProxyType(AppPreferences.PROXY_TYPE_SHADOWSOCKS)
-            appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_PROXY_VPN)
+            if (appPrefs.getRoutingModeSnapshot() == AppPreferences.ROUTING_MODE_ROOT) {
+                appPrefs.setRootOutboundProxyEnabled(true)
+            } else {
+                appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_PROXY_VPN)
+            }
             _events.emit(ProxyVpnUiEvent.ProfileActivated(profile.displayName))
             ServiceController.requestRestart(getApplication())
         }
@@ -368,7 +388,6 @@ class ProxyVpnViewModel(
             val importResult = subscriptionDelegate.subscriptionManager.importOrUpdateSubscription(trimmed)
             return importResult.fold(
                 onSuccess = { (sub, res) ->
-                    disableHttpsFilteringIfNeeded()
                     _events.emit(ProxyVpnUiEvent.ProfileImported("${res.totalParsed} profiles (${sub.name})"))
                     ServiceController.requestRestart(getApplication())
                     true
@@ -380,7 +399,32 @@ class ProxyVpnViewModel(
             )
         }
 
-        // 2. WireGuard / AmneziaWG URI (wireguard://, vpn://, awg://)
+        // 2. Raw WireGuard / AmneziaWG .conf text
+        if (trimmed.contains("[Interface]", ignoreCase = true) &&
+            trimmed.contains("PrivateKey", ignoreCase = true)
+        ) {
+            return try {
+                val wgConfig = WireGuardConfigParser.parse(trimmed)
+                val baseName = if (wgConfig.isAmnezia) "AmneziaWG" else "WireGuard"
+                val endpointHost = wgConfig.peers.firstOrNull()?.endpoint
+                    ?.substringBeforeLast(":")
+                    ?.trim()
+                    ?.removeSurrounding("[", "]")
+                    ?.takeIf { it.isNotEmpty() }
+                val profileName = if (endpointHost != null) "$baseName ($endpointHost)" else baseName
+                val wgProfile = WireGuardProfile(
+                    id = WireGuardProfile.newId(),
+                    name = profileName,
+                    config = wgConfig,
+                )
+                saveImportedWgProfile(wgProfile)
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to parse raw wireguard config")
+                false
+            }
+        }
+
+        // 3. WireGuard / AmneziaWG URI (wireguard://, vpn://, awg://)
         if (trimmed.startsWith("wireguard://", ignoreCase = true) ||
             trimmed.startsWith("vpn://", ignoreCase = true) ||
             trimmed.startsWith("awg://", ignoreCase = true)) {
@@ -390,29 +434,25 @@ class ProxyVpnViewModel(
                 } else {
                     WireGuardConfigParser.parseVpnUri(trimmed)
                 }
-                val makeActive = appPrefs.getActiveWgProfileSnapshot() == null && wgProfile.configIssue == null
-                appPrefs.addOrUpdateWgProfile(wgProfile, makeActive = makeActive)
-                appPrefs.removeDuplicateWgProfiles()
-                _events.emit(ProxyVpnUiEvent.ProfileImported(wgProfile.name))
-                if (makeActive && _isProxyActive.value) {
-                    ServiceController.requestRestart(getApplication())
-                }
-                true
+                saveImportedWgProfile(wgProfile)
             } catch (e: Exception) {
                 Timber.e(e, "Failed to parse wireguard/vpn link: %s", trimmed)
                 false
             }
         }
 
-        // 3. Single proxy link (vless://, vmess://, trojan://, ss://, hysteria2://, hy2://)
+        // 4. Single proxy link (vless://, vmess://, trojan://, ss://, hysteria2://, hy2://)
         val parseResult = ProxyLinkParser.parse(trimmed)
         return parseResult.fold(
             onSuccess = { profile ->
-                disableHttpsFilteringIfNeeded()
                 appPrefs.addProxyProfile(profile)
                 appPrefs.removeDuplicateProfiles()
                 appPrefs.setActiveProxyType(AppPreferences.PROXY_TYPE_SHADOWSOCKS)
-                appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_PROXY_VPN)
+                if (appPrefs.getRoutingModeSnapshot() == AppPreferences.ROUTING_MODE_ROOT) {
+                    appPrefs.setRootOutboundProxyEnabled(true)
+                } else {
+                    appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_PROXY_VPN)
+                }
                 _events.emit(ProxyVpnUiEvent.ProfileImported(profile.displayName))
                 ServiceController.requestRestart(getApplication())
                 true
@@ -422,6 +462,17 @@ class ProxyVpnViewModel(
                 false
             }
         )
+    }
+
+    private suspend fun saveImportedWgProfile(wgProfile: WireGuardProfile): Boolean {
+        val makeActive = appPrefs.getActiveWgProfileSnapshot() == null && wgProfile.configIssue == null
+        appPrefs.addOrUpdateWgProfile(wgProfile, makeActive = makeActive)
+        appPrefs.removeDuplicateWgProfiles()
+        _events.emit(ProxyVpnUiEvent.ProfileImported(wgProfile.name))
+        if (makeActive && _isProxyActive.value) {
+            ServiceController.requestRestart(getApplication())
+        }
+        return true
     }
 
     private fun isLikelyHttpProxyUri(raw: String): Boolean = try {
@@ -473,7 +524,11 @@ class ProxyVpnViewModel(
             _events.emit(ProxyVpnUiEvent.ProfileDeleted(target.displayName))
             if (wasActive && _isProxyActive.value && (_activeProxyType.value == AppPreferences.PROXY_TYPE_SHADOWSOCKS || _activeProxyType.value == AppPreferences.PROXY_TYPE_NODE)) {
                 if (appPrefs.getActiveProxyProfileSnapshot() == null) {
-                    appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_DIRECT)
+                    if (appPrefs.getRoutingModeSnapshot() == AppPreferences.ROUTING_MODE_ROOT) {
+                        appPrefs.setRootOutboundProxyEnabled(false)
+                    } else {
+                        appPrefs.setRoutingMode(AppPreferences.ROUTING_MODE_DIRECT)
+                    }
                     _events.emit(ProxyVpnUiEvent.ProxyVpnToggled(false))
                 }
                 ServiceController.requestRestart(getApplication())

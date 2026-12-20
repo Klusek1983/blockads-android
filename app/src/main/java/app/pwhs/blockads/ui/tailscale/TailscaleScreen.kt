@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pwhs.blockads.MainActivity
 import app.pwhs.blockads.R
+import app.pwhs.blockads.ui.component.LocalFloatingBottomBarPadding
 import org.koin.androidx.compose.koinViewModel
 import timber.log.Timber
 
@@ -65,6 +66,7 @@ fun TailscaleScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
+    isEmbeddedInPane: Boolean = false,
     viewModel: TailscaleViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -127,12 +129,12 @@ fun TailscaleScreen(
 
     Scaffold(
         modifier = modifier,
-        contentWindowInsets = if (showBackButton) androidx.compose.material3.ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
+        contentWindowInsets = if (!isEmbeddedInPane) androidx.compose.material3.ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             androidx.compose.material3.TopAppBar(
                 title = { Text(stringResource(R.string.tailscale_title)) },
-                windowInsets = if (showBackButton) androidx.compose.material3.TopAppBarDefaults.windowInsets else WindowInsets(0, 0, 0, 0),
+                windowInsets = if (!isEmbeddedInPane) androidx.compose.material3.TopAppBarDefaults.windowInsets else WindowInsets(0, 0, 0, 0),
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
@@ -216,7 +218,6 @@ fun TailscaleScreen(
                     TailscaleStatusCard(
                         uiState = uiState,
                         onToggleEnabled = { viewModel.processIntent(TailscaleUiIntent.ToggleEnabled(it)) },
-                        onDisconnect = { viewModel.processIntent(TailscaleUiIntent.Logout) },
                         onStartVpn = { viewModel.processIntent(TailscaleUiIntent.StartVpn) },
                         onSelectSelfPeer = selfPeer?.let { sp ->
                             { viewModel.processIntent(TailscaleUiIntent.SelectPeerForDetail(sp)) }
@@ -225,6 +226,22 @@ fun TailscaleScreen(
                 }
 
                 if (uiState.isEnabled && uiState.peers.isNotEmpty()) {
+                    val activeTransfer = uiState.activeTransfer
+                    if (activeTransfer != null) {
+                        item {
+                            TailscaleActiveTransferBanner(
+                                transfer = activeTransfer,
+                                onOpenPeer = {
+                                    val targetPeer = uiState.peers.find { it.id == activeTransfer.peerId }
+                                    if (targetPeer != null) {
+                                        viewModel.processIntent(TailscaleUiIntent.SelectPeerForDetail(targetPeer))
+                                    }
+                                },
+                                onCancel = { viewModel.processIntent(TailscaleUiIntent.CancelFileTransfer) },
+                                onDismiss = { viewModel.processIntent(TailscaleUiIntent.DismissTransferStatus) },
+                            )
+                        }
+                    }
                     item {
                         Text(
                             text = stringResource(R.string.tailscale_peers),
@@ -281,7 +298,7 @@ fun TailscaleScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(32.dp)) }
+            item { Spacer(modifier = Modifier.height(32.dp + LocalFloatingBottomBarPadding.current)) }
         }
 
         if (showSettingsSheet) {
@@ -302,6 +319,10 @@ fun TailscaleScreen(
                 },
                 onResetTaildropDirectory = {
                     viewModel.processIntent(TailscaleUiIntent.ResetTaildropDirectory)
+                },
+                onLogout = {
+                    showSettingsSheet = false
+                    viewModel.processIntent(TailscaleUiIntent.Logout)
                 }
             )
         }
@@ -317,12 +338,14 @@ fun TailscaleScreen(
             }
             TailscalePeerDetailSheet(
                 peer = selectedPeer,
-                isSendingFile = uiState.isSendingFile,
-                sendingFileName = uiState.sendingFileName,
+                activeTransfer = uiState.activeTransfer,
                 onDismiss = { viewModel.processIntent(TailscaleUiIntent.SelectPeerForDetail(null)) },
                 onTogglePin = { viewModel.processIntent(TailscaleUiIntent.TogglePinPeer(it)) },
                 onPing = { id, target -> viewModel.processIntent(TailscaleUiIntent.PingPeer(id, target)) },
                 onSendFile = { filePickerLauncher.launch(arrayOf("*/*")) },
+                onCancelTransfer = { viewModel.processIntent(TailscaleUiIntent.CancelFileTransfer) },
+                onRetryTransfer = { viewModel.processIntent(TailscaleUiIntent.RetryFileTransfer) },
+                onDismissTransferStatus = { viewModel.processIntent(TailscaleUiIntent.DismissTransferStatus) },
                 onCopy = { text, label -> viewModel.processIntent(TailscaleUiIntent.CopyToClipboard(text, label)) }
             )
         }

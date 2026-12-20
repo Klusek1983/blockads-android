@@ -15,6 +15,8 @@
     <string name="about_no_data">🔒 This app does not collect any personal data</string>
     <string name="settings_language">Language</string>
     <string name="settings_title">Settings</string>
+    <string name="settings_search_hint">Search settings…</string>
+    <string name="settings_search_empty">No settings found for \"%1$s\"</string>
     <string name="settings_category_protection">Protection</string>
     <string name="settings_category_protection_desc">DNS server, protocol, auto-reconnect</string>
     <string name="settings_category_advanced">Advanced &amp; Proxy</string>
@@ -42,7 +44,8 @@
     <string name="settings_lang_vi" translatable="false">Tiếng Việt</string>
     <string name="settings_lang_ja" translatable="false">日本語</string>
     <string name="settings_lang_ko" translatable="false">한국어</string>
-    <string name="settings_lang_zh" translatable="false">中文</string>
+    <string name="settings_lang_zh" translatable="false">简体中文</string>
+    <string name="settings_lang_zh_tw" translatable="false">繁體中文</string>
     <string name="settings_lang_th" translatable="false">ไทย</string>
     <string name="settings_lang_es" translatable="false">Español</string>
     <string name="settings_lang_ru" translatable="false">Русский</string>
@@ -61,6 +64,74 @@
     <string name="settings_lang_kk" translatable="false">Қазақша</string>
     <string name="settings_accent_color">Accent Color</string>
     <string name="settings_accent_color_desc">Customize the app\'s primary color</string>
+    <string name="settings_app_icon">App Icon</string>
+    <string name="app_icon_classic">Classic</string>
+    <string name="app_icon_cyclone">Cyclone</string>
+    <string name="app_icon_wind">Wind</string>
+    <string name="app_icon_vortex_shield">Vortex Shield</string>
+    <string name="app_icon_gale">Gale</string>
+    <string name="app_icon_discreet">Discreet</string>
+    <string name="app_icon_discreet_launcher_label">Notes</string>
+    <string name="app_icon_hint">Your launcher may take a few seconds to refresh. Discreet disguises the app icon and name as Notes.</string>
+    <string name="settings_widgets_title">Widgets &amp; Quick Tile</string>
+    <string name="settings_widgets_desc">Add home screen widgets or Quick Settings tile</string>
+    <string name="settings_widget_protection_title">Protection Widget</string>
+    <string name="settings_widget_add">Add</string>
+    <string name="settings_widget_pin_unsupported">Your launcher does not support pinning widgets directly. Add it from your home screen.</string>
+    <string name="settings_quick_tile_title">Quick Settings Tile</string>
+    <string name="settings_quick_tile_desc">Toggle protection quickly from the notification shade</string>
+    <string name="settings_quick_tile_added">Quick Settings tile is ready</string>
+    <string name="support_sheet_title">Support &amp; Feedback</string>
+    <string name="support_entry_desc">FAQ, report bugs, missed ads, or request features</string>
+    <string name="support_item_faq_title">FAQ</string>
+    <string name="support_item_faq_desc">Most questions are already answered here</string>
+    <string name="support_item_missed_ad_title">Report incorrect blocking</string>
+    <string name="support_item_missed_ad_desc">If you see a missed ad or broken site</string>
+    <string name="support_item_bug_title">Report a bug</string>
+    <string name="support_item_bug_desc">If something goes wrong with the app</string>
+    <string name="support_item_feature_title">Request a feature</string>
+    <string name="support_item_feature_desc">If you want us to add something new</string>
+    <string name="support_item_rate_title">Rate app</string>
+    <string name="support_item_rate_desc">If you like BlockAds</string>
+    <string name="feedback_sheet_title">Send Feedback</string>
+    <string name="feedback_type_bug">Bug</string>
+    <string name="feedback_type_feature">Feature</string>
+    <string name="feedback_type_missed_ad">Missed ad</string>
+    <string name="feedback_cat_vpn_root">VPN / Root</string>
+    <string name="feedback_cat_dns">DNS / AdBlock</string>
+    <string name="feedback_cat_https">HTTPS</string>
+    <string name="feedback_cat_proxy">Proxy / Tailscale</string>
+    <string name="feedback_cat_browser">Browser</string>
+    <string name="feedback_cat_ui">UI</string>
+    <string name="feedback_url_label">Website or domain (optional)</string>
+    <string name="feedback_message_label">Description</string>
+    <string name="feedback_message_hint">Tell us what happened or what you would like to improve…</string>
+    <string name="feedback_message_required">Please enter a short description</string>
+    <string name="feedback_email_label">Contact email (optional)</string>
+    <string name="feedback_attach_screenshot">Attach screenshot</string>
+    <string name="feedback_attach_failed">Could not read selected image</string>
+    <string name="feedback_screenshots_title">Screenshots (%1$d/%2$d)</string>
+    <string name="feedback_add_photo">Add</string>
+    <string name="feedback_remove_photo">Remove screenshot</string>
+    <string name="feedback_email_placeholder">you@example.com</string>
+    <string name="feedback_files_title">Optional files (%1$d/%2$d)</string>
+    <string name="feedback_attach_file">Attach file (.log, .txt, .json…)</string>
+    <string name="feedback_file_too_large">File exceeds the 2 MB limit</string>
+    <string name="feedback_file_read_failed">Could not read selected file</string>
+    <string name="feedback_diagnostics_section">Optional diagnostic data</string>
+    <string name="feedback_include_logs_title">Include app &amp; tunnel logs</string>
+    <string name="feedback_include_logs_desc">Recent filtered logs to help diagnose issues</string>
+    <string name="feedback_include_config_title">Include app configuration</string>
+    <string name="feedback_include_config_desc">Routing mode, DNS, and filter settings (keys &amp; passwords excluded)</string>
+    <string name="feedback_preview_close">Close preview</string>
+    <string name="feedback_preview_delete">Remove</string>
+    <string name="feedback_include_diag_title">Include anonymous device info</string>
+    <string name="feedback_include_diag_desc">Version, Android SDK, device model, and routing mode</string>
+    <string name="feedback_submit">Send Feedback</string>
+    <string name="feedback_sent_success">Feedback sent — thank you!</string>
+    <string name="feedback_sent_failed">Failed to send feedback: %1$s</string>
+    <string name="post_crash_note_label">What were you doing? (optional)</string>
+    <string name="post_crash_note_hint">Add a short note to help us fix this crash faster</string>
     <string name="accent_dynamic">Dynamic (Material You)</string>
     <string name="accent_dynamic_desc">Uses your wallpaper colors</string>
     <string name="settings_add_custom_filter">Add Custom Filter List</string>
@@ -227,6 +298,7 @@
     <string name="settings_home_tips_desc">Show helpful tips and feature suggestions on the Home screen</string>
     <string name="settings_firewall">Firewall</string>
     <string name="settings_sponsor">Sponsor Us</string>
+    <string name="settings_donate_short">Donate</string>
     <string name="settings_sponsor_desc">Support BlockAds development on GitHub</string>
     <string name="settings_community">Community</string>
     <string name="settings_reddit" translatable="false">Reddit</string>
@@ -343,8 +415,15 @@
     <string name="routing_mode_sheet_desc">Choose how traffic is routed and filtered on your device.</string>
     <string name="routing_mode_local_vpn_title">Local VPN</string>
     <string name="routing_mode_local_vpn_desc" formatted="false">Filter ads directly on-device. No root required, 100% private.</string>
-    <string name="routing_mode_root_proxy_title">Root Proxy</string>
-    <string name="routing_mode_root_proxy_desc">Redirect DNS via iptables without creating a VPN connection.</string>
+    <string name="routing_mode_root_proxy_title">Root Mode</string>
+    <string name="routing_mode_root_proxy_desc">Filter via iptables without occupying the Android VPN slot.</string>
+    <string name="routing_mode_section_engine">Protection Mode</string>
+    <string name="routing_mode_section_outbound">Remote Tunnel</string>
+    <string name="routing_mode_wg_needs_vpn">WireGuard requires Local VPN mode</string>
+    <string name="routing_mode_root_with_proxy">Root · Proxy</string>
+    <string name="routing_mode_section_quick_modes">Quick Modes</string>
+    <string name="routing_mode_quick_https_paused">HTTPS · Paused</string>
+    <string name="routing_mode_quick_firewall">Firewall</string>
     <string name="routing_mode_recommended">Recommended</string>
     <string name="routing_mode_root_available">Root access available</string>
     <string name="routing_mode_root_unavailable">Requires root access</string>
@@ -369,7 +448,7 @@
     <string name="proxy_node_empty_desc">Add a proxy node link (VLESS, Trojan, Shadowsocks) to route traffic through an encrypted proxy.</string>
     <string name="proxy_node_add_node">Add Proxy Node</string>
     <string name="proxy_node_dialog_title">Add Proxy Node / Subscription</string>
-    <string name="proxy_node_dialog_desc">Paste a proxy link (VLESS, TUIC, MASQUE, Trojan, VMess, Shadowsocks, WireGuard, AmneziaWG) or a subscription URL</string>
+    <string name="proxy_node_dialog_desc">Paste a proxy link (VLESS, TUIC, MASQUE, Trojan, VMess, Shadowsocks, WireGuard, AmneziaWG), raw .conf text, or a subscription URL</string>
     <string name="proxy_node_dialog_hint">vless://, tuic://, masque://, trojan://, ss://, wireguard://, vpn:// or https://…</string>
     <string name="proxy_node_dialog_invalid">Invalid link or subscription URL. Supported: vless, tuic, masque, trojan, vmess, ss, wireguard, amnezia or http(s):// subscription.</string>
     <string name="proxy_ping_test_all">Check Ping</string>
@@ -413,11 +492,15 @@
     <string name="proxy_add_custom_title">Add Custom Config</string>
     <string name="proxy_add_choice_title">Add Proxy</string>
     <string name="proxy_add_choice_import">Import from Link / Clipboard</string>
-    <string name="proxy_add_choice_import_desc">Paste vless://, vmess://, ss://, trojan://, or subscription URL</string>
+    <string name="proxy_add_choice_import_desc">Paste vless://, vmess://, ss://, trojan://, WireGuard/AmneziaWG .conf, or subscription URL</string>
     <string name="proxy_add_choice_custom">Manual Custom Configuration</string>
     <string name="proxy_add_choice_custom_desc">Configure VLESS, VMess, Shadowsocks, Trojan, Hysteria 2, TUIC</string>
     <string name="proxy_add_choice_wireguard_file">Import WireGuard (.conf)</string>
     <string name="proxy_add_choice_wireguard_file_desc">Import a WireGuard or AmneziaWG configuration file</string>
+    <string name="proxy_add_choice_wireguard_manual">Manual WireGuard Configuration</string>
+    <string name="proxy_add_choice_wireguard_manual_desc">Create a WireGuard profile by entering keys and peers</string>
+    <string name="proxy_add_choice_subscriptions">Subscriptions</string>
+    <string name="proxy_add_choice_subscriptions_desc">Import and manage remote node subscription URLs</string>
     <string name="proxy_field_remark">Remarks / Profile Name</string>
     <string name="proxy_field_protocol">Protocol</string>
     <string name="proxy_field_server">Server Address</string>
@@ -513,5 +596,59 @@
     <string name="ai_shield_import_success">Custom AI model imported successfully</string>
     <string name="ai_shield_import_failed">Invalid BTRE model file</string>
     <string name="ai_shield_deleted">AI model deleted</string>
+    <string name="settings_nav_preview_title">Navigation Preview</string>
+    <string name="settings_nav_preview_desc">Tap tabs to preview your layout live</string>
+    <string name="settings_nav_tabs_title">Navigation Tabs</string>
+    <string name="settings_nav_tabs_desc">Drag handles to reorder or tap chips below to add tabs (2–5)</string>
+    <string name="settings_nav_tabs_available">Available Tabs</string>
+    <string name="settings_nav_tabs_max_hint">Maximum of 5 tabs reached. Remove one to add another.</string>
+    <string name="settings_nav_tabs_pinned">Pinned</string>
+    <string name="settings_nav_tabs_reset">Reset</string>
+    <string name="settings_nav_label_mode">Tab Label Display</string>
+    <string name="settings_nav_label_mode_always">Always show</string>
+    <string name="settings_nav_label_mode_selected">Selected only</string>
+    <string name="settings_nav_label_mode_hidden">Icons only</string>
+    <string name="settings_nav_start_tab">Default Start Tab</string>
+    <string name="settings_nav_start_tab_desc">Choose which tab opens when launching the app</string>
+    <string name="updates_title">Updates</string>
+    <string name="updates_whats_new">What\'s new?</string>
+    <string name="updates_version_available">Version %s is available</string>
+    <string name="updates_ready_to_install">Update ready to install</string>
+    <string name="updates_ready_to_install_version">Version %s is ready to install</string>
+    <string name="updates_downloading_bar">Downloading… %d%%</string>
+    <string name="updates_go_to_updates">Go to Updates</string>
+    <string name="updates_update_app_action">Update app</string>
+    <string name="updates_install_action">Install update</string>
+    <string name="updates_check_action">Check for updates</string>
+    <string name="updates_component_filters">Filters</string>
+    <string name="updates_component_geoip">GeoIP database</string>
+    <string name="updates_component_ai_model">AI Domain Shield model</string>
+    <string name="updates_filters_enabled_count">%d enabled</string>
+    <string name="updates_status_up_to_date">Up to date</string>
+    <string name="updates_status_updated">Updated</string>
+    <string name="updates_status_not_installed">Not downloaded</string>
+    <string name="updates_status_failed">Update failed</string>
+    <string name="updates_fdroid_managed">Managed via F-Droid</string>
+
+    <!-- Proxy Edit UI Polish -->
+    <string name="proxy_field_remark_placeholder">My Proxy Server</string>
+    <string name="proxy_field_server_placeholder">1.2.3.4 or example.com</string>
+    <string name="proxy_field_username">Username</string>
+    <string name="proxy_field_username_optional">Username (optional)</string>
+    <string name="proxy_field_user_id_optional">User ID (optional)</string>
+    <string name="proxy_field_path">Path</string>
+    <string name="proxy_field_ssh_private_key">Private Key PEM (optional)</string>
+    <string name="proxy_field_ssh_passphrase">Key Passphrase (optional)</string>
+    <string name="proxy_option_none">None</string>
+    <string name="proxy_err_username_required">Username is required</string>
+    <string name="proxy_quick_import_title">Have a proxy link?</string>
+    <string name="proxy_quick_import_desc">Paste a VLESS, VMess, Trojan, SS, Hysteria 2, TUIC, or proxy URI to auto-fill</string>
+    <string name="proxy_action_paste_link">Paste link</string>
+    <string name="proxy_link_filled">Filled fields from proxy link</string>
+    <string name="proxy_link_paste_invalid">Clipboard does not contain a valid proxy link</string>
+    <string name="proxy_transport_tcp">TCP</string>
+    <string name="proxy_transport_ws">WebSocket</string>
+    <string name="use_wireguard_dns_title">Use WireGuard config DNS</string>
+    <string name="use_wireguard_dns_description">Off: uses BlockAds DNS. On: uses the DNS servers specified inside your WireGuard or AmneziaWG profile.</string>
 </resources>
 

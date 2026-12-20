@@ -200,4 +200,14 @@
     <string name="rule_reorder_mode">Reordenar prioridade</string>
     <string name="rule_bulk_selected">%1$d selecionados</string>
     <string name="rule_bulk_deleted">%1$d regras removidas</string>
+    <string name="update_action_background">Continuar em segundo plano</string>
+    <string name="update_notification_channel_name">Atualizações do app</string>
+    <string name="update_notification_tap_to_install">Toque para instalar a atualização</string>
+    <string name="nav_dns">DNS</string>
+    <string name="nav_ai_shield">Escudo IA</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_https">HTTPS</string>
+    <string name="nav_tailscale">Tailscale</string>
+    <string name="nav_geoip">GeoIP</string>
+    <string name="nav_trusted_wifi">Wi-Fi</string>
 </resources>

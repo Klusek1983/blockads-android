@@ -62,7 +62,7 @@ import app.pwhs.blockads.ui.home.component.HomeEditableStatsList
 import app.pwhs.blockads.ui.home.component.HomeFeatureTipType
 import app.pwhs.blockads.ui.home.component.HomeRateAppPrompt
 import app.pwhs.blockads.ui.home.component.HomeStatusHeader
-import app.pwhs.blockads.ui.home.component.HomeUpdateBannerSlot
+import app.pwhs.blockads.ui.home.component.HomeUpdateFloatingSlot
 import app.pwhs.blockads.ui.home.component.MilestoneBottomSheet
 import app.pwhs.blockads.ui.home.component.PowerButton
 import app.pwhs.blockads.ui.home.component.PrivateDnsWarningCard
@@ -73,7 +73,10 @@ import app.pwhs.blockads.ui.home.component.VpnRevokedWarningCard
 import app.pwhs.blockads.ui.home.component.isVisible
 import app.pwhs.blockads.ui.home.component.rememberHomeTipState
 import app.pwhs.blockads.ui.logs.data.LogFilterStatus
+import app.pwhs.blockads.update.AppUpdateController
+import app.pwhs.blockads.update.UpdateState
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,6 +89,7 @@ fun HomeScreen(
     onNavigateToLogScreen: (LogFilterStatus) -> Unit = {},
     onNavigateToLogsWithQuery: (String) -> Unit = {},
     onNavigateToBrowser: (String) -> Unit = {},
+    onNavigateToUpdates: () -> Unit = {},
     onNavigateToDomainRules: () -> Unit = {},
     onNavigateToProxyVpn: () -> Unit = {},
     onNavigateToFeature: (HomeFeatureTipType) -> Unit = {},
@@ -112,6 +116,7 @@ fun HomeScreen(
     val securityFilterIds by viewModel.securityFilterIds.collectAsStateWithLifecycle()
     val whitelistedDomains by viewModel.whitelistedDomains.collectAsStateWithLifecycle()
     val routingMode by viewModel.routingMode.collectAsStateWithLifecycle()
+    val rootOutboundProxyEnabled by viewModel.rootOutboundProxyEnabled.collectAsStateWithLifecycle()
     val privateDnsWarning by viewModel.privateDnsWarning.collectAsStateWithLifecycle()
     val pausedByTrusted by viewModel.pausedByTrusted.collectAsStateWithLifecycle()
     val pausedTrustedSsid by viewModel.pausedTrustedSsid.collectAsStateWithLifecycle()
@@ -124,6 +129,17 @@ fun HomeScreen(
     val proxyTunnelInfo by viewModel.proxyTunnelInfo.collectAsStateWithLifecycle()
     val blockReasons24h by viewModel.blockReasons24h.collectAsStateWithLifecycle()
     val topCountries24h by viewModel.topCountries24h.collectAsStateWithLifecycle()
+
+    val updateController: AppUpdateController = koinInject()
+    val appUpdateState by updateController.state.collectAsStateWithLifecycle()
+    val bannerDismissed by updateController.bannerDismissed.collectAsStateWithLifecycle()
+    val hasAppUpdate = updateController.supportsInAppUpdate && (
+        appUpdateState is UpdateState.Available ||
+            appUpdateState is UpdateState.Downloading ||
+            appUpdateState is UpdateState.Downloaded ||
+            appUpdateState is UpdateState.PlayReadyToInstall
+        )
+    val showUpdateBanner = hasAppUpdate && !bannerDismissed && !isEditingHome
 
     // Show the trusted-network paused state only while actually off.
     val showTrustedPause = pausedByTrusted && !vpnEnabled && !vpnConnecting && !vpnStopping
@@ -165,6 +181,8 @@ fun HomeScreen(
                     onNavigateToStatisticsScreen = onNavigateToStatisticsScreen,
                     onNavigateToLogScreen = { onNavigateToLogScreen(LogFilterStatus.ALL) },
                     onNavigateToBrowser = onNavigateToBrowser,
+                    hasAppUpdate = hasAppUpdate,
+                    onNavigateToUpdates = onNavigateToUpdates,
                     isEditing = isEditingHome,
                     onToggleEdit = { viewModel.toggleEditHome() },
                     onResetWidgets = { viewModel.resetHomeWidgets() }
@@ -184,8 +202,6 @@ fun HomeScreen(
             }
 
             val heroContent: @Composable () -> Unit = {
-                HomeUpdateBannerSlot()
-
                 if (privateDnsWarning) {
                     PrivateDnsWarningCard()
                 }
@@ -212,6 +228,7 @@ fun HomeScreen(
                     isRootMode = isRootMode,
                     pausedTrustedSsid = pausedTrustedSsid,
                     routingMode = routingMode,
+                    rootOutboundProxyEnabled = rootOutboundProxyEnabled,
                     onRoutingModeClick = { showRoutingModeSheet = true }
                 )
 
@@ -327,6 +344,12 @@ fun HomeScreen(
             ) {
                 val isTwoPane = rememberIsExpandedLayout(maxWidth)
                 val floatingBottomPadding = LocalFloatingBottomBarPadding.current
+                val showTipCard = tipState.isVisible && !isEditingHome && !showUpdateBanner
+                val bottomOverlayPadding = if (showTipCard || showUpdateBanner) 110.dp else 24.dp
+                val overlayModifier = Modifier
+                    .align(if (isTwoPane) Alignment.BottomEnd else Alignment.BottomCenter)
+                    .widthIn(max = 520.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + floatingBottomPadding)
 
                 if (isTwoPane) {
                     val heroScrollState = rememberScrollState()
@@ -354,10 +377,7 @@ fun HomeScreen(
                                 .weight(0.56f)
                                 .fillMaxHeight()
                                 .verticalScroll(statsScrollState)
-                                .padding(
-                                    top = 16.dp,
-                                    bottom = (if (tipState.isVisible) 100.dp else 24.dp) + floatingBottomPadding
-                                ),
+                                .padding(top = 16.dp, bottom = bottomOverlayPadding + floatingBottomPadding),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             statsContent(statsScrollState)
@@ -370,7 +390,7 @@ fun HomeScreen(
                             .fillMaxSize()
                             .verticalScroll(mainScrollState)
                             .padding(horizontal = 24.dp)
-                            .padding(bottom = (if (tipState.isVisible) 100.dp else 24.dp) + floatingBottomPadding),
+                            .padding(bottom = bottomOverlayPadding + floatingBottomPadding),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Spacer(modifier = Modifier.height(16.dp))
@@ -382,21 +402,21 @@ fun HomeScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = tipState.isVisible && !isEditingHome,
+                    visible = showTipCard,
                     enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                     exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-                    modifier = Modifier
-                        .align(if (isTwoPane) Alignment.BottomEnd else Alignment.BottomCenter)
-                        .widthIn(max = 520.dp)
-                        .padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 8.dp,
-                            bottom = 8.dp + floatingBottomPadding
-                        )
+                    modifier = overlayModifier
                 ) {
                     HomeActiveTipCard(tipState = tipState)
                 }
+
+                HomeUpdateFloatingSlot(
+                    visible = showUpdateBanner,
+                    updateController = updateController,
+                    updateState = appUpdateState,
+                    onNavigateToUpdates = onNavigateToUpdates,
+                    modifier = overlayModifier,
+                )
             }
 
             milestoneReached?.let { milestone ->
@@ -438,14 +458,41 @@ fun HomeScreen(
                 val activeProxyProfile by viewModel.activeProxyProfile.collectAsStateWithLifecycle()
                 val activeSsProfile by viewModel.activeSsProfile.collectAsStateWithLifecycle()
                 val activeProxyType by viewModel.activeProxyType.collectAsStateWithLifecycle()
+                val quickModesState by viewModel.quickModesState.collectAsStateWithLifecycle()
 
                 RoutingModeBottomSheet(
                     currentMode = routingMode,
                     isRootAvailable = isRootAvailable,
+                    rootOutboundProxyEnabled = rootOutboundProxyEnabled,
                     activeWgProfile = activeWgProfile,
                     activeProxyProfile = activeProxyProfile,
                     activeSsProfile = activeSsProfile,
                     activeProxyType = activeProxyType,
+                    quickModesState = quickModesState,
+                    onToggleQuickHttps = {
+                        viewModel.toggleQuickHttps(
+                            onNeedsSetup = {
+                                showRoutingModeSheet = false
+                                onFeatureBadgeClick(FeatureBadgeKind.HTTPS_FILTER)
+                            }
+                        )
+                    },
+                    onToggleQuickTailscale = {
+                        viewModel.toggleQuickTailscale(
+                            onNeedsLogin = {
+                                showRoutingModeSheet = false
+                                onFeatureBadgeClick(FeatureBadgeKind.TAILSCALE)
+                            }
+                        )
+                    },
+                    onToggleQuickFirewall = { viewModel.toggleQuickFirewall() },
+                    onToggleQuickAiShield = { viewModel.toggleQuickAiShield() },
+                    onSelectCaptureMode = { isRoot ->
+                        viewModel.setCaptureMode(isRoot)
+                    },
+                    onToggleProxyTunnel = { enabled ->
+                        viewModel.toggleProxyTunnel(enabled)
+                    },
                     onSelectMode = { mode ->
                         viewModel.setRoutingMode(mode)
                         showRoutingModeSheet = false

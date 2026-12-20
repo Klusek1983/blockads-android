@@ -67,6 +67,10 @@ class AppPreferences internal constructor(
         const val BOTTOM_NAV_TAB_FILTER = AppearancePreferences.BOTTOM_NAV_TAB_FILTER
         const val BOTTOM_NAV_TAB_VPN = AppearancePreferences.BOTTOM_NAV_TAB_VPN
 
+        const val NAV_LABEL_MODE_ALWAYS = AppearancePreferences.NAV_LABEL_MODE_ALWAYS
+        const val NAV_LABEL_MODE_SELECTED = AppearancePreferences.NAV_LABEL_MODE_SELECTED
+        const val NAV_LABEL_MODE_HIDDEN = AppearancePreferences.NAV_LABEL_MODE_HIDDEN
+
         const val NAV_POSITION_LEFT = AppearancePreferences.NAV_POSITION_LEFT
         const val NAV_POSITION_RIGHT = AppearancePreferences.NAV_POSITION_RIGHT
         const val NAV_POSITION_BOTTOM = AppearancePreferences.NAV_POSITION_BOTTOM
@@ -95,6 +99,7 @@ class AppPreferences internal constructor(
         const val LANGUAGE_JA = AppearancePreferences.LANGUAGE_JA
         const val LANGUAGE_KO = AppearancePreferences.LANGUAGE_KO
         const val LANGUAGE_ZH = AppearancePreferences.LANGUAGE_ZH
+        const val LANGUAGE_ZH_TW = AppearancePreferences.LANGUAGE_ZH_TW
         const val LANGUAGE_TH = AppearancePreferences.LANGUAGE_TH
         const val LANGUAGE_ES = AppearancePreferences.LANGUAGE_ES
         const val LANGUAGE_RU = AppearancePreferences.LANGUAGE_RU
@@ -199,6 +204,12 @@ class AppPreferences internal constructor(
     val showBottomNavLabels: Flow<Boolean> get() = appearance.showBottomNavLabels
     val bottomNavSecondaryTab: Flow<String> get() = appearance.bottomNavSecondaryTab
     suspend fun setBottomNavSecondaryTab(tab: String) = appearance.setBottomNavSecondaryTab(tab)
+    val bottomNavTabs: Flow<String?> get() = appearance.bottomNavTabs
+    suspend fun setBottomNavTabs(serialized: String?) = appearance.setBottomNavTabs(serialized)
+    val bottomNavLabelMode: Flow<String> get() = appearance.bottomNavLabelMode
+    suspend fun setBottomNavLabelMode(mode: String) = appearance.setBottomNavLabelMode(mode)
+    val bottomNavStartTab: Flow<String> get() = appearance.bottomNavStartTab
+    suspend fun setBottomNavStartTab(tabId: String) = appearance.setBottomNavStartTab(tabId)
     val navRailPosition: Flow<String> get() = appearance.navRailPosition
     suspend fun setNavRailPosition(position: String) = appearance.setNavRailPosition(position)
     val floatingCapsuleNav: Flow<Boolean> get() = appearance.floatingCapsuleNav
@@ -207,6 +218,8 @@ class AppPreferences internal constructor(
     suspend fun setLiquidGlassPreset(preset: String) = appearance.setLiquidGlassPreset(preset)
     val homeWidgets: Flow<String?> get() = appearance.homeWidgets
     suspend fun setHomeWidgets(serialized: String) = appearance.setHomeWidgets(serialized)
+    val showLogFavicons: Flow<Boolean> get() = appearance.showLogFavicons
+    suspend fun setShowLogFavicons(show: Boolean) = appearance.setShowLogFavicons(show)
 
     // ── Filter Flows ─────────────────────────────────────────────────────
     val filterUrl: Flow<String> get() = filter.filterUrl
@@ -230,6 +243,8 @@ class AppPreferences internal constructor(
     val wgActiveProfileId: Flow<String?> get() = wireguard.wgActiveProfileId
     val excludeLan: Flow<Boolean> get() = wireguard.excludeLan
     val allowAppBypass: Flow<Boolean> get() = wireguard.allowAppBypass
+    val useWireGuardDns: Flow<Boolean> get() = wireguard.useWireGuardDns
+    val rootOutboundProxyEnabled: Flow<Boolean> get() = wireguard.rootOutboundProxyEnabled
 
     // ── Mutator & Snapshot Delegates ─────────────────────────────────────
     suspend fun setVpnEnabled(enabled: Boolean) {
@@ -336,6 +351,10 @@ class AppPreferences internal constructor(
     suspend fun migrateLegacyWgConfigIfNeeded() = wireguard.migrateLegacyWgConfigIfNeeded()
     suspend fun setExcludeLan(enabled: Boolean) = wireguard.setExcludeLan(enabled)
     suspend fun setAllowAppBypass(enabled: Boolean) = wireguard.setAllowAppBypass(enabled)
+    suspend fun setUseWireGuardDns(enabled: Boolean) = wireguard.setUseWireGuardDns(enabled)
+    suspend fun getUseWireGuardDnsSnapshot(): Boolean = wireguard.getUseWireGuardDnsSnapshot()
+    suspend fun setRootOutboundProxyEnabled(enabled: Boolean) = wireguard.setRootOutboundProxyEnabled(enabled)
+    suspend fun getRootOutboundProxyEnabledSnapshot(): Boolean = wireguard.getRootOutboundProxyEnabledSnapshot()
 
     val lastSubscriptionUrl: Flow<String?> get() = shadowsocks.lastSubscriptionUrl
     val lastSubscriptionUpdated: Flow<Long?> get() = shadowsocks.lastSubscriptionUpdated

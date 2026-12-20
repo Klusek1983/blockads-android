@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +60,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pwhs.blockads.R
 import app.pwhs.blockads.service.TrustedNetworkManager
+import app.pwhs.blockads.ui.component.LocalFloatingBottomBarPadding
 import app.pwhs.blockads.ui.settings.component.SectionHeader
 import app.pwhs.blockads.ui.settings.component.SettingIconBadge
 import app.pwhs.blockads.ui.settings.component.SettingsCard
@@ -69,6 +71,7 @@ import org.koin.androidx.compose.koinViewModel
 fun TrustedNetworksScreen(
     modifier: Modifier = Modifier,
     viewModel: TrustedNetworksViewModel = koinViewModel(),
+    canNavigateBack: Boolean = true,
     onNavigateBack: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -151,8 +154,10 @@ fun TrustedNetworksScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.trusted_networks_title), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.accessibility_navigate_back))
+                    if (canNavigateBack) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.accessibility_navigate_back))
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -190,6 +195,7 @@ fun TrustedNetworksScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 stringResource(R.string.trusted_networks_desc),
                                 style = MaterialTheme.typography.bodySmall,
@@ -219,6 +225,7 @@ fun TrustedNetworksScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 stringResource(R.string.trusted_networks_use_system_dns_desc),
                                 style = MaterialTheme.typography.bodySmall,
@@ -238,32 +245,40 @@ fun TrustedNetworksScreen(
                 (!hasFineLocation || !hasBackgroundLocation)
             ) {
                 SettingsCard {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { requestBackgroundLocation() }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
-                        SettingIconBadge(
-                            icon = Icons.Default.Warning,
-                            tint = Color(0xFFD97706)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.trusted_networks_bg_location_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            SettingIconBadge(
+                                icon = Icons.Default.Warning,
+                                tint = Color(0xFFD97706)
                             )
-                            Text(
-                                stringResource(R.string.trusted_networks_bg_location_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.trusted_networks_bg_location_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    stringResource(R.string.trusted_networks_bg_location_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(onClick = { requestBackgroundLocation() }) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FilledTonalButton(
+                            onClick = { requestBackgroundLocation() },
+                            modifier = Modifier.align(Alignment.End)
+                        ) {
                             Text(stringResource(R.string.trusted_networks_bg_location_action))
                         }
                     }
@@ -369,7 +384,7 @@ fun TrustedNetworksScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(24.dp + LocalFloatingBottomBarPadding.current))
 
             SectionHeader(
                 title = stringResource(R.string.trusted_networks_list_header)
@@ -462,7 +477,7 @@ fun TrustedNetworksScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(24.dp + LocalFloatingBottomBarPadding.current))
         }
     }
 }

@@ -23,6 +23,8 @@ class WireGuardPreferences(private val dataStore: DataStore<Preferences>) {
         val KEY_WG_ACTIVE_PROFILE_ID = stringPreferencesKey("wg_active_profile_id")
         val KEY_EXCLUDE_LAN = booleanPreferencesKey("exclude_lan")
         val KEY_ALLOW_APP_BYPASS = booleanPreferencesKey("allow_app_bypass")
+        val KEY_USE_WG_DNS = booleanPreferencesKey("use_wg_dns")
+        val KEY_ROOT_OUTBOUND_PROXY_ENABLED = booleanPreferencesKey("root_outbound_proxy_enabled")
 
         const val ROUTING_MODE_DIRECT = "direct"
         const val ROUTING_MODE_WIREGUARD = "wireguard"
@@ -34,6 +36,8 @@ class WireGuardPreferences(private val dataStore: DataStore<Preferences>) {
             prefs.remove(KEY_ROUTING_MODE)
             prefs.remove(KEY_EXCLUDE_LAN)
             prefs.remove(KEY_ALLOW_APP_BYPASS)
+            prefs.remove(KEY_USE_WG_DNS)
+            prefs.remove(KEY_ROOT_OUTBOUND_PROXY_ENABLED)
         }
     }
 
@@ -55,6 +59,14 @@ class WireGuardPreferences(private val dataStore: DataStore<Preferences>) {
 
     val allowAppBypass: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[KEY_ALLOW_APP_BYPASS] ?: false
+    }
+
+    val useWireGuardDns: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_USE_WG_DNS] ?: false
+    }
+
+    val rootOutboundProxyEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_ROOT_OUTBOUND_PROXY_ENABLED] ?: false
     }
 
     private fun readProfilesFromPrefs(prefs: Preferences): List<WireGuardProfile> {
@@ -223,6 +235,22 @@ class WireGuardPreferences(private val dataStore: DataStore<Preferences>) {
             prefs[KEY_ALLOW_APP_BYPASS] = enabled
         }
     }
+
+    suspend fun setUseWireGuardDns(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_USE_WG_DNS] = enabled
+        }
+    }
+
+    suspend fun getUseWireGuardDnsSnapshot(): Boolean = useWireGuardDns.first()
+
+    suspend fun setRootOutboundProxyEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_ROOT_OUTBOUND_PROXY_ENABLED] = enabled
+        }
+    }
+
+    suspend fun getRootOutboundProxyEnabledSnapshot(): Boolean = rootOutboundProxyEnabled.first()
 
     suspend fun getWgProfilesJsonSnapshot(): String =
         dataStore.data.map { it[KEY_WG_PROFILES_JSON] ?: "" }.first()

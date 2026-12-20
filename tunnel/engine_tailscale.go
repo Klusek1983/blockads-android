@@ -141,6 +141,15 @@ func (e *Engine) IsTailscaleActive() bool {
 	return e.tsManager.Load() != nil
 }
 
+// GetTailscaleRoutesJSON returns routable Tailscale IPv4/IPv6 CIDRs and exit node status as JSON.
+func (e *Engine) GetTailscaleRoutesJSON() string {
+	mgr := e.tsManager.Load()
+	if mgr == nil {
+		return ""
+	}
+	return mgr.RoutableCIDRsJSON()
+}
+
 // resolveTailscaleMagicDNS checks if domain resolves to a Tailscale peer IP.
 func (e *Engine) resolveTailscaleMagicDNS(domain string) net.IP {
 	mgr := e.tsManager.Load()
@@ -149,6 +158,46 @@ func (e *Engine) resolveTailscaleMagicDNS(domain string) net.IP {
 	}
 	clean := strings.ToLower(strings.TrimSuffix(domain, "."))
 	return mgr.ResolveMagicDNS(clean)
+}
+
+// resolveViaTailscaleDNS resolves rawQuery using Tailscale's pushed DNSConfig
+// (split routes first, then global resolvers unless splitOnly is true).
+func (e *Engine) resolveViaTailscaleDNS(domain string, rawQuery []byte, splitOnly bool) ([]byte, bool, error) {
+	mgr := e.tsManager.Load()
+	if mgr == nil {
+		return nil, false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
+	defer cancel()
+	return mgr.ResolveDNS(ctx, domain, rawQuery, splitOnly)
+}
+
+// handleTailscaleSplitDNSForward resolves domains matching Tailscale Split DNS routes
+// directly through the Tailscale DNS resolver, bypassing ad-block lists.
+func (e *Engine) handleTailscaleSplitDNSForward(queryInfo *DNSQueryInfo, appName string, startTime time.Time) bool {
+	resp, handled, err := e.resolveViaTailscaleDNS(queryInfo.Domain, queryInfo.RawDNSPayload, true)
+	if !handled {
+		return false
+	}
+	if err != nil || len(resp) == 0 {
+		logf("[Tailscale/DNS] Split DNS failed for %s (%v), falling back", queryInfo.Domain, err)
+		return false
+	}
+
+	response := BuildForwardedResponse(queryInfo, resp)
+	e.writeToTUN(response)
+	e.totalQueries.Add(1)
+
+	resolvedIP := ""
+	if e.logCallback != nil {
+		var msg dns.Msg
+		if msg.Unpack(resp) == nil {
+			resolvedIP = extractResolvedIPs(&msg)
+		}
+	}
+	elapsed := time.Since(startTime).Milliseconds()
+	e.notifyLog(queryInfo.Domain, false, queryInfo.QueryType, elapsed, appName, resolvedIP, "tailscale_split_dns")
+	return true
 }
 
 // matchTailscalePeer checks if IP belongs to any known Tailscale peer.
@@ -203,6 +252,11 @@ func (e *Engine) SetTailscaleTaildropDir(dir string) {
 	}
 }
 
+// TaildropSendProgressCallback receives throttled progress updates during an outgoing Taildrop transfer.
+type TaildropSendProgressCallback interface {
+	OnProgress(transferID string, bytesSent int64, totalBytes int64)
+}
+
 // SendTailscaleFile sends a local file to a peer over Taildrop.
 func (e *Engine) SendTailscaleFile(target string, fileName string, filePath string) error {
 	mgr := e.tsManager.Load()
@@ -210,6 +264,30 @@ func (e *Engine) SendTailscaleFile(target string, fileName string, filePath stri
 		return fmt.Errorf("tailscale not initialized")
 	}
 	return mgr.SendTaildropFile(target, fileName, filePath)
+}
+
+// SendTailscaleFileWithProgress sends a local file over Taildrop with progress reporting and cancellation.
+func (e *Engine) SendTailscaleFileWithProgress(transferID string, target string, fileName string, filePath string, cb TaildropSendProgressCallback) error {
+	mgr := e.tsManager.Load()
+	if mgr == nil {
+		return fmt.Errorf("tailscale not initialized")
+	}
+	var onProgress func(int64, int64)
+	if cb != nil {
+		onProgress = func(sent, total int64) {
+			cb.OnProgress(transferID, sent, total)
+		}
+	}
+	return mgr.SendTaildropFileWithProgress(transferID, target, fileName, filePath, onProgress)
+}
+
+// CancelTailscaleFileTransfer cancels an active outgoing Taildrop transfer by ID.
+func (e *Engine) CancelTailscaleFileTransfer(transferID string) bool {
+	mgr := e.tsManager.Load()
+	if mgr == nil {
+		return false
+	}
+	return mgr.CancelTaildropTransfer(transferID)
 }
 
 // dialTailscale routes a TCP connection through the Tailscale DataPlane when the destination

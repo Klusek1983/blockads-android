@@ -2,6 +2,7 @@ package app.pwhs.blockads.ui.logs
 
 import app.pwhs.blockads.data.entities.DnsLogEntry
 import app.pwhs.blockads.data.repository.FilterListRepository
+import app.pwhs.blockads.ui.logs.data.BlockSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,7 +56,8 @@ class DnsLogExporterTest {
 
         assertEquals("-", DnsLogExporter.formatBlockReason("", isBlocked = false, filterMap))
         assertEquals("Custom Rule", DnsLogExporter.formatBlockReason(FilterListRepository.BLOCK_REASON_CUSTOM_RULE, true, filterMap))
-        assertEquals("Security Protection", DnsLogExporter.formatBlockReason(FilterListRepository.BLOCK_REASON_SECURITY, true, filterMap))
+        assertEquals("Filter List", DnsLogExporter.formatBlockReason(FilterListRepository.BLOCK_REASON_SECURITY, true, filterMap))
+        assertEquals("AI Shield", DnsLogExporter.formatBlockReason(FilterListRepository.BLOCK_REASON_AI_SHIELD, true, filterMap))
         assertEquals("Firewall", DnsLogExporter.formatBlockReason(FilterListRepository.BLOCK_REASON_FIREWALL, true, filterMap))
         assertEquals("Upstream DNS", DnsLogExporter.formatBlockReason(FilterListRepository.BLOCK_REASON_UPSTREAM_DNS, true, filterMap))
         assertEquals("Filter List", DnsLogExporter.formatBlockReason(FilterListRepository.BLOCK_REASON_FILTER_LIST, true, filterMap))
@@ -137,5 +139,15 @@ class DnsLogExporterTest {
 
         val row = writer.toString().trim().lines()[1]
         assertTrue(row.contains("com.example.service,com.example.service"))
+    }
+
+    @Test
+    fun `custom rule expressions with commas format cleanly and resolve to CUSTOM_RULE`() {
+        val raw = "custom_rule:((NETWORK,UDP),(DST-PORT,443))"
+        assertEquals(
+            "Custom Rule (((NETWORK,UDP),(DST-PORT,443)))",
+            DnsLogExporter.formatBlockReason(raw, isBlocked = true)
+        )
+        assertEquals(setOf(BlockSource.CUSTOM_RULE), BlockSource.resolveSources(raw))
     }
 }

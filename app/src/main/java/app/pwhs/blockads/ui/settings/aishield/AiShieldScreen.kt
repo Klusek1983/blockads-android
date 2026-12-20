@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pwhs.blockads.R
+import app.pwhs.blockads.ui.component.LocalFloatingBottomBarPadding
 import app.pwhs.blockads.ui.settings.component.SectionHeader
 import app.pwhs.blockads.ui.settings.component.SettingItem
 import app.pwhs.blockads.ui.settings.component.SettingsCard
@@ -79,6 +80,7 @@ private val AiPurple = Color(0xFF7C3AED)
 
 @Composable
 fun AiShieldScreen(
+    canNavigateBack: Boolean = true,
     onNavigateBack: () -> Unit,
     viewModel: AiShieldViewModel = koinViewModel()
 ) {
@@ -96,6 +98,7 @@ fun AiShieldScreen(
     AiShieldScreenContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
+        canNavigateBack = canNavigateBack,
         onNavigateBack = onNavigateBack,
         onIntent = viewModel::onIntent
     )
@@ -106,6 +109,7 @@ fun AiShieldScreen(
 fun AiShieldScreenContent(
     uiState: AiShieldUiState,
     snackbarHostState: SnackbarHostState,
+    canNavigateBack: Boolean = true,
     onNavigateBack: () -> Unit,
     onIntent: (AiShieldUiIntent) -> Unit
 ) {
@@ -127,11 +131,13 @@ fun AiShieldScreenContent(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.accessibility_navigate_back)
-                        )
+                    if (canNavigateBack) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.accessibility_navigate_back)
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -187,7 +193,7 @@ fun AiShieldScreenContent(
                                 uiState.isLoading -> stringResource(R.string.settings_ai_downloading)
                                 uiState.isModelDownloaded -> stringResource(
                                     R.string.ai_shield_status_ready,
-                                    uiState.modelVersion ?: "v7"
+                                    uiState.modelVersion ?: "v12"
                                 )
                                 else -> stringResource(R.string.ai_shield_not_downloaded)
                             },
@@ -244,9 +250,9 @@ fun AiShieldScreenContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 val presets = listOf(
-                                    Triple(0.80f, R.string.ai_shield_sensitivity_safe, "80%"),
-                                    Triple(0.70f, R.string.ai_shield_sensitivity_balanced, "70%"),
-                                    Triple(0.60f, R.string.ai_shield_sensitivity_strict, "60%")
+                                    Triple(0.85f, R.string.ai_shield_sensitivity_safe, "85%"),
+                                    Triple(0.75f, R.string.ai_shield_sensitivity_balanced, "75%"),
+                                    Triple(0.65f, R.string.ai_shield_sensitivity_strict, "65%")
                                 )
                                 presets.forEach { (value, labelRes, pct) ->
                                     val selected = abs(uiState.threshold - value) < 0.03f
@@ -420,7 +426,7 @@ fun AiShieldScreenContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(24.dp + LocalFloatingBottomBarPadding.current))
         }
     }
 }

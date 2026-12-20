@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,6 +51,8 @@ import app.pwhs.blockads.ui.browser.BrowserScreen
 import app.pwhs.blockads.ui.browser.elementrules.ElementRulesScreen
 import app.pwhs.blockads.ui.data.BottomBarScreen
 import app.pwhs.blockads.ui.data.BrowserKey
+import app.pwhs.blockads.ui.data.DeepLinkNavigator
+import app.pwhs.blockads.ui.data.DeepLinkTarget
 import app.pwhs.blockads.ui.data.ElementRulesKey
 import app.pwhs.blockads.ui.data.DnsProviderKey
 import app.pwhs.blockads.ui.data.DomainRulesKey
@@ -80,7 +83,9 @@ import app.pwhs.blockads.ui.data.ProxyEditKey
 import app.pwhs.blockads.ui.data.VpnSettingsKey
 import app.pwhs.blockads.ui.data.WireGuardImportKey
 import app.pwhs.blockads.ui.data.TailscaleKey
+import app.pwhs.blockads.ui.data.UpdatesKey
 import app.pwhs.blockads.ui.tailscale.TailscaleScreen
+import app.pwhs.blockads.ui.updates.UpdatesScreen
 import app.pwhs.blockads.ui.proxyvpn.edit.ProxyEditScreen
 import app.pwhs.blockads.ui.dnsprovider.DnsProviderScreen
 import app.pwhs.blockads.ui.domainrules.DomainRulesScreen
@@ -95,6 +100,8 @@ import app.pwhs.blockads.ui.component.LiquidGlassPreset
 import app.pwhs.blockads.ui.component.LocalFloatingBottomBarPadding
 import app.pwhs.blockads.ui.component.LocalLiquidGlassBackdrop
 import app.pwhs.blockads.ui.component.LocalLiquidGlassPreset
+import app.pwhs.blockads.ui.component.LocalTabReselectTrigger
+import app.pwhs.blockads.ui.component.PostCrashReportSheet
 import app.pwhs.blockads.ui.component.liquidGlassBackdropSource
 import app.pwhs.blockads.ui.component.rememberIsExpandedLayout
 import app.pwhs.blockads.ui.component.rememberLiquidGlassBackdropState
@@ -116,7 +123,16 @@ import app.pwhs.blockads.ui.update.findActivity
 import app.pwhs.blockads.ui.vpnsettings.VpnSettingsScreen
 import app.pwhs.blockads.update.AppUpdateController
 import app.pwhs.blockads.update.UpdateChannel
+import app.pwhs.blockads.update.UpdateState
+import app.pwhs.blockads.utils.AnalyticsTracker
+import app.pwhs.blockads.utils.CrashReportingManager
+import app.pwhs.blockads.utils.LocalCrashCapture
+import app.pwhs.blockads.utils.PendingCrashReport
+import app.pwhs.blockads.ui.data.resolveTrackedScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
@@ -131,6 +147,13 @@ fun HomeApp(
     val updateState by updateController.state.collectAsStateWithLifecycle()
     val showUpdateDialog by updateController.dialogVisible.collectAsStateWithLifecycle()
     val updateScope = androidx.compose.runtime.rememberCoroutineScope()
+    var pendingCrashReport by remember { mutableStateOf<PendingCrashReport?>(null) }
+
+    LaunchedEffect(Unit) {
+        pendingCrashReport = withContext(Dispatchers.IO) {
+            LocalCrashCapture.readPending(context)
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (updateController.supportsInAppUpdate) {
@@ -143,8 +166,11 @@ fun HomeApp(
             updateController.checkForUpdate(channel = channel, manual = false)
         }
     }
-    val showBottomNavLabels by appPrefs.showBottomNavLabels.collectAsStateWithLifecycle(
-        initialValue = true,
+    val bottomNavLabelMode by appPrefs.bottomNavLabelMode.collectAsStateWithLifecycle(
+        initialValue = AppPreferences.NAV_LABEL_MODE_ALWAYS,
+    )
+    val bottomNavTabsRaw by appPrefs.bottomNavTabs.collectAsStateWithLifecycle(
+        initialValue = null,
     )
     val firewallEnabled by appPrefs.firewallEnabled.collectAsStateWithLifecycle(
         initialValue = false,
@@ -166,22 +192,126 @@ fun HomeApp(
     val wireguardStack = rememberNavBackStack(ProxyVpnKey)
     val firewallStack = rememberNavBackStack(FireWallKey)
     val domainRuleStack = rememberNavBackStack(DomainRulesKey)
+    val logsStack = rememberNavBackStack(LogsKey())
+    val statisticsStack = rememberNavBackStack(StatisticsKey)
+    val dnsStack = rememberNavBackStack(DnsProviderKey)
+    val aiShieldStack = rememberNavBackStack(AiShieldKey)
+    val appManagementStack = rememberNavBackStack(AppManagementKey)
+    val httpsFilteringStack = rememberNavBackStack(HttpsFilteringKey)
+    val tailscaleStack = rememberNavBackStack(TailscaleKey)
+    val geoIpStack = rememberNavBackStack(GeoIpKey)
+    val trustedNetworksStack = rememberNavBackStack(TrustedNetworksKey)
     val settingsStack = rememberNavBackStack(SettingsKey)
     var currentTab by rememberSaveable { mutableStateOf(BottomBarScreen.Home) }
+    var hasAppliedStartTab by rememberSaveable { mutableStateOf(false) }
+    var tabReselectTrigger by remember { mutableIntStateOf(0) }
 
-    val currentBackStack = when (currentTab) {
+    fun backStackFor(tab: BottomBarScreen) = when (tab) {
         BottomBarScreen.Home -> homeStack
         BottomBarScreen.FilterSetup -> filterStack
         BottomBarScreen.Proxy -> wireguardStack
         BottomBarScreen.Firewall -> firewallStack
         BottomBarScreen.DomainRule -> domainRuleStack
+        BottomBarScreen.Logs -> logsStack
+        BottomBarScreen.Statistics -> statisticsStack
+        BottomBarScreen.Dns -> dnsStack
+        BottomBarScreen.AiShield -> aiShieldStack
+        BottomBarScreen.AppManagement -> appManagementStack
+        BottomBarScreen.HttpsFiltering -> httpsFilteringStack
+        BottomBarScreen.Tailscale -> tailscaleStack
+        BottomBarScreen.GeoIp -> geoIpStack
+        BottomBarScreen.TrustedNetworks -> trustedNetworksStack
         BottomBarScreen.Settings -> settingsStack
     }
 
-    val bottomBarScreens = remember(secondaryTab) {
-        BottomBarScreen.resolveBottomBarScreens(secondaryTab, BuildConfig.IS_STORE)
+    val currentBackStack = backStackFor(currentTab)
+    val activeNavKey = currentBackStack.lastOrNull()
+    LaunchedEffect(currentTab, activeNavKey) {
+        AnalyticsTracker.trackScreenView(resolveTrackedScreen(activeNavKey, currentTab))
+    }
+
+    val bottomBarScreens = remember(bottomNavTabsRaw, secondaryTab) {
+        BottomBarScreen.resolveBottomBarScreens(bottomNavTabsRaw, secondaryTab, BuildConfig.IS_STORE)
     }
     var showBottomBar by rememberSaveable { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        if (!hasAppliedStartTab) {
+            hasAppliedStartTab = true
+            val tabsRaw = appPrefs.bottomNavTabs.first()
+            val secTab = appPrefs.bottomNavSecondaryTab.first()
+            val startTabId = appPrefs.bottomNavStartTab.first()
+            val resolvedTabs = BottomBarScreen.resolveBottomBarScreens(tabsRaw, secTab, BuildConfig.IS_STORE)
+            val resolvedStart = BottomBarScreen.resolveStartTab(startTabId, resolvedTabs)
+            currentTab = resolvedStart
+            showBottomBar = backStackFor(resolvedStart).size <= 1
+        }
+    }
+
+    LaunchedEffect(bottomBarScreens) {
+        if (currentTab !in bottomBarScreens) {
+            currentTab = BottomBarScreen.Home
+            showBottomBar = backStackFor(BottomBarScreen.Home).size <= 1
+        }
+    }
+
+    val pendingDeepLink by DeepLinkNavigator.pendingTarget.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingDeepLink, bottomBarScreens) {
+        val target = pendingDeepLink ?: return@LaunchedEffect
+        when (target) {
+            DeepLinkTarget.Logs -> {
+                if (BottomBarScreen.Logs in bottomBarScreens) {
+                    currentTab = BottomBarScreen.Logs
+                    showBottomBar = logsStack.size <= 1
+                } else {
+                    currentTab = BottomBarScreen.Home
+                    if (homeStack.lastOrNull() !is LogsKey) {
+                        homeStack.add(LogsKey())
+                    }
+                    showBottomBar = false
+                }
+            }
+            DeepLinkTarget.ProxyVpn -> {
+                if (BottomBarScreen.Proxy in bottomBarScreens) {
+                    currentTab = BottomBarScreen.Proxy
+                    showBottomBar = wireguardStack.size <= 1
+                } else {
+                    currentTab = BottomBarScreen.Home
+                    if (homeStack.lastOrNull() !is ProxyVpnKey) {
+                        homeStack.add(ProxyVpnKey)
+                    }
+                    showBottomBar = false
+                }
+            }
+            is DeepLinkTarget.Browser -> {
+                currentTab = BottomBarScreen.Home
+                while (homeStack.size > 1 && homeStack.lastOrNull() is BrowserKey) {
+                    homeStack.removeLastOrNull()
+                }
+                val destKey = if (target.url.isNotBlank()) BrowserKey(target.url) else BrowserKey()
+                homeStack.add(destKey)
+                showBottomBar = false
+            }
+        }
+        DeepLinkNavigator.consume()
+    }
+
+    fun handleSelectTab(tab: BottomBarScreen) {
+        if (tab == currentTab) {
+            val stack = backStackFor(tab)
+            if (stack.size > 1) {
+                while (stack.size > 1) {
+                    stack.removeLastOrNull()
+                }
+                showBottomBar = true
+            } else {
+                tabReselectTrigger++
+            }
+        } else {
+            currentTab = tab
+            showBottomBar = backStackFor(tab).size <= 1
+        }
+    }
     fun safePop(stack: MutableList<*>) {
         if (stack.size > 1) {
             stack.removeLastOrNull()
@@ -276,6 +406,10 @@ fun HomeApp(
                         onNavigateToBrowser = { url ->
                             context.startActivity(BrowserActivity.createIntent(context, url))
                         },
+                        onNavigateToUpdates = {
+                            showBottomBar = false
+                            homeStack.add(UpdatesKey)
+                        },
                         onNavigateToDomainRules = {
                             showBottomBar = false
                             homeStack.add(DomainRulesKey)
@@ -300,20 +434,40 @@ fun HomeApp(
                                     homeStack.add(DnsProviderKey)
                                 }
                                 FeatureBadgeKind.HTTPS_FILTER -> {
-                                    showBottomBar = false
-                                    homeStack.add(HttpsFilteringKey)
+                                    if (BottomBarScreen.HttpsFiltering in bottomBarScreens) {
+                                        showBottomBar = true
+                                        currentTab = BottomBarScreen.HttpsFiltering
+                                    } else {
+                                        showBottomBar = false
+                                        homeStack.add(HttpsFilteringKey)
+                                    }
                                 }
                                 FeatureBadgeKind.TAILSCALE -> {
-                                    showBottomBar = false
-                                    homeStack.add(TailscaleKey)
+                                    if (BottomBarScreen.Tailscale in bottomBarScreens) {
+                                        showBottomBar = true
+                                        currentTab = BottomBarScreen.Tailscale
+                                    } else {
+                                        showBottomBar = false
+                                        homeStack.add(TailscaleKey)
+                                    }
                                 }
                                 FeatureBadgeKind.FIREWALL -> {
-                                    showBottomBar = true
-                                    currentTab = BottomBarScreen.Firewall
+                                    if (BottomBarScreen.Firewall in bottomBarScreens) {
+                                        showBottomBar = true
+                                        currentTab = BottomBarScreen.Firewall
+                                    } else {
+                                        showBottomBar = false
+                                        homeStack.add(FireWallKey)
+                                    }
                                 }
                                 FeatureBadgeKind.FILTER_RULES -> {
-                                    showBottomBar = true
-                                    currentTab = BottomBarScreen.FilterSetup
+                                    if (BottomBarScreen.FilterSetup in bottomBarScreens) {
+                                        showBottomBar = true
+                                        currentTab = BottomBarScreen.FilterSetup
+                                    } else {
+                                        showBottomBar = false
+                                        homeStack.add(FilterKey)
+                                    }
                                 }
                                 FeatureBadgeKind.AI_SHIELD -> {
                                     showBottomBar = false
@@ -344,6 +498,10 @@ fun HomeApp(
                 }
                 entry<FireWallKey> {
                     FirewallScreen(
+                        canNavigateBack = currentBackStack.size > 1,
+                        onNavigateBack = {
+                            safePop(currentBackStack)
+                        },
                         onNavigateToSettings = {
                             showBottomBar = false
                             currentBackStack.add(FirewallSettingsKey)
@@ -358,7 +516,12 @@ fun HomeApp(
                     )
                 }
                 entry<DomainRulesKey> {
-                    DomainRulesScreen()
+                    DomainRulesScreen(
+                        canNavigateBack = currentBackStack.size > 1,
+                        onNavigateBack = {
+                            safePop(currentBackStack)
+                        }
+                    )
                 }
                 entry<SettingsKey> {
                     SettingsScreen(
@@ -394,8 +557,22 @@ fun HomeApp(
                             showBottomBar = false
                             settingsStack.add(FilterKey)
                         },
+                        onNavigateToFirewall = {
+                            showBottomBar = false
+                            settingsStack.add(FireWallKey)
+                        },
+                        onNavigateToDomainRules = {
+                            showBottomBar = false
+                            settingsStack.add(DomainRulesKey)
+                        },
+                        onNavigateToUpdates = {
+                            showBottomBar = false
+                            settingsStack.add(UpdatesKey)
+                        },
                         hasVpnInBottomBar = bottomBarScreens.contains(BottomBarScreen.Proxy),
                         hasFilterInBottomBar = bottomBarScreens.contains(BottomBarScreen.FilterSetup),
+                        hasFirewallInBottomBar = bottomBarScreens.contains(BottomBarScreen.Firewall),
+                        hasDomainRulesInBottomBar = bottomBarScreens.contains(BottomBarScreen.DomainRule),
                         onNavigateToHttpsFiltering = {
                             showBottomBar = false
                             settingsStack.add(HttpsFilteringKey)
@@ -434,12 +611,13 @@ fun HomeApp(
                 }
                 entry<StatisticsKey> {
                     StatisticsScreen(
+                        canNavigateBack = currentBackStack.size > 1,
                         onNavigateBack = {
-                            safePop(homeStack)
+                            safePop(currentBackStack)
                         },
                         onNavigateToFilterDetail = { filterId ->
                             showBottomBar = false
-                            homeStack.add(FilterDetailKey(filterId))
+                            currentBackStack.add(FilterDetailKey(filterId))
                         }
                     )
                 }
@@ -447,8 +625,9 @@ fun HomeApp(
                     LogsScreen(
                         initialFilterStatus = it.filterStatus,
                         initialSearchQuery = it.searchQuery,
+                        canNavigateBack = currentBackStack.size > 1,
                         onNavigateBack = {
-                            safePop(homeStack)
+                            safePop(currentBackStack)
                         }
                     )
                 }
@@ -497,6 +676,7 @@ fun HomeApp(
                 }
                 entry<AppManagementKey> {
                     AppManagementScreen(
+                        canNavigateBack = currentBackStack.size > 1,
                         onNavigateBack = {
                             safePop(currentBackStack)
                         }
@@ -504,6 +684,7 @@ fun HomeApp(
                 }
                 entry<DnsProviderKey> {
                     DnsProviderScreen(
+                        showBackButton = currentBackStack.size > 1,
                         onNavigateBack = {
                             safePop(currentBackStack)
                         }
@@ -511,6 +692,7 @@ fun HomeApp(
                 }
                 entry<TrustedNetworksKey> {
                     app.pwhs.blockads.ui.trustednetworks.TrustedNetworksScreen(
+                        canNavigateBack = currentBackStack.size > 1,
                         onNavigateBack = {
                             safePop(currentBackStack)
                         }
@@ -530,6 +712,9 @@ fun HomeApp(
                         },
                         onAddCustomProxy = {
                             currentBackStack.add(ProxyEditKey(null))
+                        },
+                        onAddCustomWireGuard = {
+                            currentBackStack.add(WireGuardEditKey(null))
                         },
                         onOpenProtonVpn = {
                             currentBackStack.add(ProtonVpnKey)
@@ -646,6 +831,9 @@ fun HomeApp(
                         onAddCustomProxy = {
                             currentBackStack.add(ProxyEditKey(null))
                         },
+                        onAddCustomWireGuard = {
+                            currentBackStack.add(WireGuardEditKey(null))
+                        },
                         onOpenProtonVpn = {
                             currentBackStack.add(ProtonVpnKey)
                         },
@@ -679,16 +867,20 @@ fun HomeApp(
                 }
                 entry<HttpsFilteringKey> {
                     HttpsFilteringScreen(
+                        showBackButton = currentBackStack.size > 1,
                         onNavigateBack = {
                             safePop(currentBackStack)
                         },
                         onNavigateToWizard = {
+                            showBottomBar = false
                             currentBackStack.add(CertInstallationWizardKey)
                         },
                         onNavigateToDebugLogs = {
+                            showBottomBar = false
                             currentBackStack.add(HttpsDebugLogsKey)
                         },
                         onNavigateToSettings = {
+                            showBottomBar = false
                             currentBackStack.add(HttpsSettingsKey)
                         }
                     )
@@ -726,6 +918,7 @@ fun HomeApp(
                 }
                 entry<TailscaleKey> {
                     TailscaleScreen(
+                        showBackButton = currentBackStack.size > 1,
                         onNavigateBack = {
                             safePop(currentBackStack)
                         }
@@ -751,6 +944,7 @@ fun HomeApp(
                 }
                 entry<GeoIpKey> {
                     GeoIpScreen(
+                        canNavigateBack = currentBackStack.size > 1,
                         onNavigateBack = {
                             safePop(currentBackStack)
                         }
@@ -758,6 +952,14 @@ fun HomeApp(
                 }
                 entry<AiShieldKey> {
                     AiShieldScreen(
+                        canNavigateBack = currentBackStack.size > 1,
+                        onNavigateBack = {
+                            safePop(currentBackStack)
+                        }
+                    )
+                }
+                entry<UpdatesKey> {
+                    UpdatesScreen(
                         onNavigateBack = {
                             safePop(currentBackStack)
                         }
@@ -770,13 +972,16 @@ fun HomeApp(
         val isRightRail = navRailPosition == AppPreferences.NAV_POSITION_RIGHT
         val showFloatingBottomOverlay = !useNavRail && floatingCapsuleNav && showBottomBar
         val showDockedBottomBar = !useNavRail && !floatingCapsuleNav && showBottomBar
-        val floatingBottomPadding = if (showFloatingBottomOverlay) 80.dp else 0.dp
+        val floatingBottomPadding = if (showFloatingBottomOverlay) {
+            if (bottomNavLabelMode == AppPreferences.NAV_LABEL_MODE_HIDDEN) 80.dp else 88.dp
+        } else 0.dp
         val liquidGlassBackdrop = rememberLiquidGlassBackdropState()
 
         CompositionLocalProvider(
             LocalFloatingBottomBarPadding provides floatingBottomPadding,
             LocalLiquidGlassBackdrop provides if (showFloatingBottomOverlay) liquidGlassBackdrop else null,
             LocalLiquidGlassPreset provides LiquidGlassPreset.fromKey(liquidGlassPreset),
+            LocalTabReselectTrigger provides tabReselectTrigger,
         ) {
             Scaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -786,9 +991,9 @@ fun HomeApp(
                             screens = bottomBarScreens,
                             currentTab = currentTab,
                             firewallEnabled = firewallEnabled,
-                            showLabels = showBottomNavLabels,
+                            labelMode = bottomNavLabelMode,
                             floatingCapsule = false,
-                            onSelectTab = { currentTab = it }
+                            onSelectTab = ::handleSelectTab
                         )
                     }
                 }
@@ -810,9 +1015,9 @@ fun HomeApp(
                                 screens = bottomBarScreens,
                                 currentTab = currentTab,
                                 firewallEnabled = firewallEnabled,
-                                showLabels = showBottomNavLabels,
+                                labelMode = bottomNavLabelMode,
                                 floatingCapsule = floatingCapsuleNav,
-                                onSelectTab = { currentTab = it }
+                                onSelectTab = ::handleSelectTab
                             )
                             if (!floatingCapsuleNav) {
                                 VerticalDivider(
@@ -837,9 +1042,9 @@ fun HomeApp(
                                 screens = bottomBarScreens,
                                 currentTab = currentTab,
                                 firewallEnabled = firewallEnabled,
-                                showLabels = showBottomNavLabels,
+                                labelMode = bottomNavLabelMode,
                                 floatingCapsule = floatingCapsuleNav,
-                                onSelectTab = { currentTab = it }
+                                onSelectTab = ::handleSelectTab
                             )
                         }
                     }
@@ -850,9 +1055,9 @@ fun HomeApp(
                                 screens = bottomBarScreens,
                                 currentTab = currentTab,
                                 firewallEnabled = firewallEnabled,
-                                showLabels = showBottomNavLabels,
+                                labelMode = bottomNavLabelMode,
                                 floatingCapsule = true,
-                                onSelectTab = { currentTab = it }
+                                onSelectTab = ::handleSelectTab
                             )
                         }
                     }
@@ -861,7 +1066,10 @@ fun HomeApp(
         }
     }
 
-    if (updateController.supportsInAppUpdate && showUpdateDialog) {
+    // Only force a global modal dialog for mandatory immediate updates; regular updates live in UpdatesScreen.
+    val isMandatoryImmediate = updateState is UpdateState.Available &&
+        (updateState as UpdateState.Available).info.isImmediate
+    if (updateController.supportsInAppUpdate && showUpdateDialog && isMandatoryImmediate) {
         AppUpdateDialog(
             state = updateState,
             onStartUpdate = {
@@ -871,6 +1079,41 @@ fun HomeApp(
             onCompleteUpdate = { updateController.completeUpdate() },
             onDismiss = { skip ->
                 updateScope.launch { updateController.dismissUpdate(skip) }
+            },
+        )
+    }
+
+    pendingCrashReport?.let { report ->
+        PostCrashReportSheet(
+            report = report,
+            onSendOnce = { userNote ->
+                pendingCrashReport = null
+                updateScope.launch(Dispatchers.IO) {
+                    CrashReportingManager.sendOneTimeCrashReport(
+                        context = context,
+                        report = report,
+                        keepEnabled = false,
+                        userNote = userNote,
+                    )
+                    LocalCrashCapture.clearPending(context)
+                }
+            },
+            onSendAlways = { userNote ->
+                pendingCrashReport = null
+                updateScope.launch(Dispatchers.IO) {
+                    appPrefs.setCrashReportingEnabled(true)
+                    CrashReportingManager.sendOneTimeCrashReport(
+                        context = context,
+                        report = report,
+                        keepEnabled = true,
+                        userNote = userNote,
+                    )
+                    LocalCrashCapture.clearPending(context)
+                }
+            },
+            onDismiss = {
+                pendingCrashReport = null
+                LocalCrashCapture.clearPending(context)
             },
         )
     }
