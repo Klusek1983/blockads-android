@@ -66,8 +66,8 @@ android {
         applicationId = "app.pwhs.blockads"
         minSdk = 24
         targetSdk = 36
-        versionCode = 77
-        versionName = "7.3.0-beta.6"
+        versionCode = 78
+        versionName = "7.3.0-beta.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -254,7 +254,7 @@ dependencies {
 
     // Ktor HTTP Client
     implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.cio)
+    implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.logging)
     implementation(libs.ktor.client.websockets)
     
@@ -368,8 +368,10 @@ sentry {
 
     includeProguardMapping.set(true)
     includeSourceContext.set(true)
+    includeNativeSources.set(true)
     autoUploadProguardMapping.set(hasSentryAuthToken)
     autoUploadSourceContext.set(hasSentryAuthToken)
+    uploadNativeSymbols.set(hasSentryAuthToken)
 
     // Keep instrumentation and telemetry disabled for clean, predictable builds.
     tracingInstrumentation { enabled.set(false) }
