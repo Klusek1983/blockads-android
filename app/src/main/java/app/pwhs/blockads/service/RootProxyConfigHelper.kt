@@ -277,7 +277,7 @@ class RootProxyConfigHelper(
         }
         add(scope.launch(Dispatchers.IO) {
             var lastSpec: TunnelRuleSpec? = null
-            var udpRelayRunning = false
+            var lastUdpFailedAtMs = 0L
             while (isActive) {
                 val tsActive = goTunnelAdapter.isTailscaleActive()
                 val proxyOn = proxyOutboundActiveProvider()
@@ -298,20 +298,31 @@ class RootProxyConfigHelper(
                     routeAllPublicUdp = exitNodeOn,
                     enableUdpTproxy = canUseRootServiceTproxy && wantUdpTproxy,
                 )
-                if (spec != lastSpec) {
-                    if (spec.enableUdpTproxy && !udpRelayRunning) {
-                        udpRelayRunning = RootTproxyClient.startUdpTunnel(
+                val udpActive = RootTproxyClient.isUdpTunnelActive
+                val activeTunnelSpec = IptablesTunnelRules.activeSpec
+                val udpDesynced = activeTunnelSpec?.enableUdpTproxy == true && !udpActive
+                val nowMs = System.currentTimeMillis()
+                val inRetryCooldown = lastUdpFailedAtMs > 0L && nowMs - lastUdpFailedAtMs < 30_000L
+                val shouldStartUdp = spec.enableUdpTproxy && !udpActive && (!inRetryCooldown || spec != lastSpec)
+                if (spec != lastSpec || shouldStartUdp || udpDesynced || (!spec.enableUdpTproxy && udpActive)) {
+                    var nextUdpActive = udpActive
+                    if (shouldStartUdp) {
+                        nextUdpActive = RootTproxyClient.startUdpTunnel(
                             context = context,
                             whitelistUidsCsv = wlUids.joinToString(","),
                         )
-                    } else if (spec.enableUdpTproxy && udpRelayRunning && wlUids != lastSpec?.whitelistUids) {
+                        lastUdpFailedAtMs = if (nextUdpActive) 0L else System.currentTimeMillis()
+                    } else if (spec.enableUdpTproxy && udpActive && wlUids != lastSpec?.whitelistUids) {
                         RootTproxyClient.updateUdpTunnelWhitelist(wlUids.joinToString(","))
-                    } else if (!spec.enableUdpTproxy && udpRelayRunning) {
+                    } else if (!spec.enableUdpTproxy && udpActive) {
                         RootTproxyClient.stopUdpTunnel()
-                        udpRelayRunning = false
+                        nextUdpActive = false
+                        lastUdpFailedAtMs = 0L
                     }
-                    val effectiveSpec = spec.copy(enableUdpTproxy = udpRelayRunning && spec.enableUdpTproxy)
-                    IptablesTunnelRules.syncTunnelRules(effectiveSpec)
+                    val effectiveSpec = spec.copy(enableUdpTproxy = nextUdpActive && spec.enableUdpTproxy)
+                    if (spec != lastSpec || effectiveSpec != activeTunnelSpec) {
+                        IptablesTunnelRules.syncTunnelRules(effectiveSpec)
+                    }
                     lastSpec = spec
                 }
                 delay(2000L)

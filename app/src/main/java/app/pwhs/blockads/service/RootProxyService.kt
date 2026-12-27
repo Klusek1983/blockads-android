@@ -136,6 +136,7 @@ class RootProxyService : Service() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var startJob: Job? = null
     private var watchdogJob: Job? = null
     private var notificationUpdateJob: Job? = null
     private var retryManager = VpnRetryManager(maxRetries = 10, maxDelayMs = 60000L)
@@ -353,7 +354,8 @@ class RootProxyService : Service() {
 
         retryManager = RootProxyStartup.retryManagerFor(startedFromBoot)
 
-        serviceScope.launch {
+        startJob?.cancel()
+        startJob = serviceScope.launch {
             try {
                 // 1. Load filters (same as VPN mode)
                 filterRepo.loadWhitelist()
@@ -419,6 +421,18 @@ class RootProxyService : Service() {
                     retryManager = { retryManager },
                     ensureRootShell = IptablesManager::ensureRootShell,
                     startEngine = {
+                        isHttpsFilteringActive = httpsFiltering
+                        isFilterHttp3Active = runtimeConfig.filterHttp3
+                        isBlockWebRtcActive = runtimeConfig.blockWebRtc
+                        isProxyOutboundActive = runtimeConfig.proxyOutboundActive
+                        activeBrowserUids = browserUids
+                        activeHttpsBrowserPackages = runtimeConfig.browserPackages
+                        if (runtimeConfig.tailscaleEnabled && !goTunnelAdapter.isTailscaleActive()) {
+                            configHelper.tailscaleCoordinator.configureIfEnabled(
+                                goTunnelAdapter = goTunnelAdapter,
+                                startSessionImmediately = true,
+                            )
+                        }
                         val dnsOk = goTunnelAdapter.startStandalone(port = 15353)
                         if (dnsOk) {
                             goTunnelAdapter.startTransparentProxy(IptablesTunnelRules.LOCAL_TUNNEL_TCP_PORT)
@@ -560,6 +574,9 @@ class RootProxyService : Service() {
                 // /proc/net read could see them.
                 appNameResolver.startSnapshotter(serviceScope)
 
+                currentCoroutineContext().ensureActive()
+                if (_state.value != VpnState.STARTING) return@launch
+
                 _state.value = VpnState.RUNNING
                 SystemUiSyncHelper.syncAll(this@RootProxyService)
                 registerNetworkCallback()
@@ -583,6 +600,8 @@ class RootProxyService : Service() {
 
                 // 4. Start watchdog
                 startWatchdog()
+            } catch (_: CancellationException) {
+                Timber.d("Root Proxy startup cancelled")
             } catch (e: Exception) {
                 Timber.e(e, "Failed to start Root Proxy mode")
                 unregisterNetworkCallback()
@@ -597,6 +616,8 @@ class RootProxyService : Service() {
         if (_state.value == VpnState.STOPPING) return
         Timber.d("Stopping Root Proxy mode")
         _state.value = VpnState.STOPPING
+        startJob?.cancel()
+        startJob = null
         watchdogJob?.cancel()
         cancelNetworkFirewallSync()
         unregisterNetworkCallback()
@@ -674,6 +695,8 @@ class RootProxyService : Service() {
         _state.value = VpnState.RESTARTING
         Timber.d("Restarting Root Proxy to apply new settings")
 
+        startJob?.cancel()
+        startJob = null
         watchdogJob?.cancel()
         cancelNetworkFirewallSync()
         unregisterNetworkCallback()
@@ -834,6 +857,9 @@ class RootProxyService : Service() {
             isLiveWhitelistActive = false
             firewallSyncMutex.withLock {
                 if (_state.value != VpnState.RUNNING) return@withLock
+                IptablesTunnelRules.activeSpec?.takeIf { it.enableUdpTproxy }?.let { spec ->
+                    IptablesTunnelRules.syncTunnelRules(spec.copy(enableUdpTproxy = false))
+                }
                 val blockedUids = resolveBlockedUids(reloadRules = false)
                 val lanBlockedUids = resolveLanBlockedUidsFromManager()
                 val ok = IptablesManager.setupRules(
