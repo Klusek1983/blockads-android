@@ -193,6 +193,54 @@ class RootProxyRecoveryTest {
     }
 
     @Test
+    fun `start during STOPPING waits for teardown and ends RUNNING`() {
+        command(RootProxyService.ACTION_START)
+        awaitTrue(message = "initial running") { RootProxyService.isRunning }
+
+        val stopEntered = CompletableDeferred<Unit>()
+        val stopGate = CompletableDeferred<Unit>()
+        every { engine.stop() } answers {
+            stopEntered.complete(Unit)
+            kotlinx.coroutines.runBlocking { stopGate.await() }
+        }
+
+        command(RootProxyService.ACTION_STOP)
+        awaitTrue(message = "stop entered engine.stop()") { stopEntered.isCompleted }
+
+        command(RootProxyService.ACTION_START)
+        stopGate.complete(Unit)
+
+        awaitTrue(timeoutMs = 5_000, message = "restarted to RUNNING after stop finished") {
+            RootProxyService.isRunning
+        }
+        assertEquals(VpnState.RUNNING, RootProxyService.state.value)
+    }
+
+    @Test
+    fun `stop during RESTARTING cancels pending restart and ends STOPPED`() {
+        command(RootProxyService.ACTION_START)
+        awaitTrue(message = "initial running") { RootProxyService.isRunning }
+
+        val stopEntered = CompletableDeferred<Unit>()
+        val stopGate = CompletableDeferred<Unit>()
+        every { engine.stop() } answers {
+            stopEntered.complete(Unit)
+            kotlinx.coroutines.runBlocking { stopGate.await() }
+        }
+
+        command(RootProxyService.ACTION_RESTART)
+        awaitTrue(message = "restart entered engine.stop()") { stopEntered.isCompleted }
+
+        command(RootProxyService.ACTION_STOP)
+        stopGate.complete(Unit)
+
+        awaitTrue(timeoutMs = 5_000, message = "stopped after cancelled restart") {
+            RootProxyService.state.value == VpnState.STOPPED
+        }
+        assertEquals(VpnState.STOPPED, RootProxyService.state.value)
+    }
+
+    @Test
     fun `RootTproxyClient clears isUdpTunnelActive on stopUdpTunnel and stop`() {
         RootTproxyClient.isUdpTunnelActive = true
         RootTproxyClient.stopUdpTunnel()

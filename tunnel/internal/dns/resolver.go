@@ -146,7 +146,13 @@ func (r *Resolver) newH3Client() *http.Client {
 				}
 			}
 			tr := &quic.Transport{Conn: udpConn}
-			return tr.Dial(ctx, udpAddr, tlsCfg, cfg)
+			conn, err := tr.Dial(ctx, udpAddr, tlsCfg, cfg)
+			if err != nil {
+				_ = tr.Close()
+				_ = udpConn.Close()
+				return nil, err
+			}
+			return conn, nil
 		},
 	}
 	return &http.Client{

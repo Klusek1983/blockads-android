@@ -90,6 +90,14 @@ class RootProxyService : Service() {
             internal set
 
         @Volatile
+        var isIpv4TproxyActiveSnapshot: Boolean = false
+            internal set
+
+        @Volatile
+        var isIpv6TproxyActiveSnapshot: Boolean = false
+            internal set
+
+        @Volatile
         var activeHttpsBrowserPackages: Set<String> = emptySet()
             internal set
 
@@ -137,6 +145,8 @@ class RootProxyService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startJob: Job? = null
+    private var stopJob: Job? = null
+    private var restartJob: Job? = null
     private var watchdogJob: Job? = null
     private var notificationUpdateJob: Job? = null
     private var retryManager = VpnRetryManager(maxRetries = 10, maxDelayMs = 60000L)
@@ -345,7 +355,10 @@ class RootProxyService : Service() {
             Timber.d("RootProxyService already running/starting")
             return
         }
-        
+
+        restartJob?.cancel()
+        restartJob = null
+        val pendingStop = stopJob
         _state.value = VpnState.STARTING
         iptablesTornDown = false
 
@@ -357,6 +370,9 @@ class RootProxyService : Service() {
         startJob?.cancel()
         startJob = serviceScope.launch {
             try {
+                pendingStop?.join()
+                currentCoroutineContext().ensureActive()
+                if (_state.value != VpnState.STARTING) return@launch
                 // 1. Load filters (same as VPN mode)
                 filterRepo.loadWhitelist()
                 filterRepo.loadCustomRules()
@@ -562,6 +578,32 @@ class RootProxyService : Service() {
                     return@launch
                 }
 
+                if (isIpv4TproxyActive && IptablesManager.shell === app.pwhs.blockads.utils.LibsuRootShell) {
+                    when (val outcome = RootTproxyClient.probeIpv4Tproxy()) {
+                        TproxyProbeOutcome.PASSED -> {
+                            Timber.d("IPv4 TPROXY data-plane self-test PASSED")
+                        }
+                        TproxyProbeOutcome.SKIPPED_OFFLINE -> {
+                            Timber.d("IPv4 TPROXY data-plane self-test skipped (no active IPv4 route)")
+                        }
+                        TproxyProbeOutcome.FAILED -> {
+                            Timber.w("IPv4 TPROXY data-plane self-test FAILED — falling back to iptables NAT REDIRECT")
+                            IptablesManager.fallbackIpv4TproxyToNatRedirect(
+                                this@RootProxyService,
+                                whitelistUids = whitelistedUids,
+                            )
+                            isIpv4TproxyActive = false
+                            isLiveWhitelistActive = false
+                            if (!isIpv6TproxyActive && RootTproxyClient.isConnected) {
+                                RootTproxyClient.onDisconnected = null
+                                RootTproxyClient.stop(this@RootProxyService)
+                            }
+                        }
+                    }
+                }
+                isIpv4TproxyActiveSnapshot = isIpv4TproxyActive
+                isIpv6TproxyActiveSnapshot = isIpv6TproxyActive
+
                 retryManager.reset()
                 lastSyncedBlockedUids = initialBlockedUids.toSet()
                 lastSyncedLanBlockedUids = initialLanBlockedUids.toSet()
@@ -618,6 +660,8 @@ class RootProxyService : Service() {
         _state.value = VpnState.STOPPING
         startJob?.cancel()
         startJob = null
+        restartJob?.cancel()
+        restartJob = null
         watchdogJob?.cancel()
         cancelNetworkFirewallSync()
         unregisterNetworkCallback()
@@ -629,7 +673,10 @@ class RootProxyService : Service() {
         missingBlockedPackages.clear()
         activeTunnelAdapter = null
 
-        serviceScope.launch(Dispatchers.IO) {
+        val previousStop = stopJob
+        stopJob = serviceScope.launch(Dispatchers.IO) {
+            previousStop?.join()
+            val self = currentCoroutineContext()[Job]
             // Teardown iptables rules off the main thread to avoid UI jank
             configHelper.tailscaleCoordinator.stopMonitor()
             IptablesTunnelRules.clearActiveSpec()
@@ -643,18 +690,27 @@ class RootProxyService : Service() {
             foregroundDelegateResolver.clearCache()
             isIpv4TproxyActive = false
             isIpv6TproxyActive = false
+            isIpv4TproxyActiveSnapshot = false
+            isIpv6TproxyActiveSnapshot = false
             isLiveWhitelistActive = false
             isFilterHttp3Active = false
             isBlockWebRtcActive = false
             isProxyOutboundActive = false
             activeHttpsBrowserPackages = emptySet()
             goTunnelAdapter.stop()
+            if (_state.value != VpnState.STOPPING || stopJob !== self) {
+                Timber.d("Root Proxy stop superseded by ${_state.value}")
+                return@launch
+            }
             appPrefs.setVpnEnabled(false)
             startTimestamp = 0L
             _state.value = VpnState.STOPPED
             SystemUiSyncHelper.syncAll(this@RootProxyService)
 
             withContext(Dispatchers.Main) {
+                if (_state.value != VpnState.STOPPED && _state.value != VpnState.STOPPING) {
+                    return@withContext
+                }
                 if (showPausedNotification) {
                     stopForeground(STOP_FOREGROUND_DETACH)
                     showPausedNotification()
@@ -697,6 +753,7 @@ class RootProxyService : Service() {
 
         startJob?.cancel()
         startJob = null
+        val pendingStop = stopJob
         watchdogJob?.cancel()
         cancelNetworkFirewallSync()
         unregisterNetworkCallback()
@@ -707,7 +764,9 @@ class RootProxyService : Service() {
         lastSyncedBlockedUids = null
         missingBlockedPackages.clear()
 
-        serviceScope.launch(Dispatchers.IO) {
+        restartJob?.cancel()
+        restartJob = serviceScope.launch(Dispatchers.IO) {
+            pendingStop?.join()
             // Stop IPv6 TPROXY relay & Go engine
             configHelper.tailscaleCoordinator.stopMonitor()
             IptablesTunnelRules.clearActiveSpec()
@@ -717,6 +776,8 @@ class RootProxyService : Service() {
             foregroundDelegateResolver.clearCache()
             isIpv4TproxyActive = false
             isIpv6TproxyActive = false
+            isIpv4TproxyActiveSnapshot = false
+            isIpv6TproxyActiveSnapshot = false
             isLiveWhitelistActive = false
             isFilterHttp3Active = false
             isBlockWebRtcActive = false
@@ -729,6 +790,7 @@ class RootProxyService : Service() {
 
             // Brief delay to let resources clean up
             delay(1000L)
+            if (!isActive || _state.value != VpnState.RESTARTING) return@launch
 
             // Restart
             preserveUptimeOnRestart = true
@@ -790,6 +852,8 @@ class RootProxyService : Service() {
                             )
                             isIpv4TproxyActive = isIpv4TproxyActive && IptablesManager.lastIpv4TproxyActive
                             isIpv6TproxyActive = isIpv6TproxyActive && IptablesManager.lastIpv6TproxyActive
+                            isIpv4TproxyActiveSnapshot = isIpv4TproxyActive
+                            isIpv6TproxyActiveSnapshot = isIpv6TproxyActive
                             isLiveWhitelistActive = isIpv4TproxyActive
                             if (_state.value != VpnState.RUNNING) {
                                 IptablesManager.teardownRules()
@@ -854,6 +918,8 @@ class RootProxyService : Service() {
             RootTproxyClient.onDisconnected = null
             isIpv4TproxyActive = false
             isIpv6TproxyActive = false
+            isIpv4TproxyActiveSnapshot = false
+            isIpv6TproxyActiveSnapshot = false
             isLiveWhitelistActive = false
             firewallSyncMutex.withLock {
                 if (_state.value != VpnState.RUNNING) return@withLock
@@ -1061,6 +1127,12 @@ class RootProxyService : Service() {
         Timber.d("RootProxyService onDestroy — teardown iptables if needed")
         _state.value = VpnState.STOPPED
         startTimestamp = 0L
+        startJob?.cancel()
+        startJob = null
+        stopJob?.cancel()
+        stopJob = null
+        restartJob?.cancel()
+        restartJob = null
         watchdogJob?.cancel()
         cancelNetworkFirewallSync()
         unregisterNetworkCallback()
