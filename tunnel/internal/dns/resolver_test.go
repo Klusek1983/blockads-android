@@ -13,6 +13,7 @@ import (
 func TestParseProtocol(t *testing.T) {
 	tests := map[string]DNSProtocol{
 		"DOH": ProtocolDoH, "doh": ProtocolDoH, "DoH": ProtocolDoH,
+		"DOH3": ProtocolDoH3, "doh3": ProtocolDoH3, "H3": ProtocolDoH3, "h3": ProtocolDoH3,
 		"DOT": ProtocolDoT, "dot": ProtocolDoT,
 		"DOQ": ProtocolDoQ, "doq": ProtocolDoQ,
 		"ODOH": ProtocolODoH, "odoh": ProtocolODoH, "ODoH": ProtocolODoH,
@@ -26,11 +27,11 @@ func TestParseProtocol(t *testing.T) {
 }
 
 func FuzzParseProtocol(f *testing.F) {
-	for _, s := range []string{"DOH", "dot", "DoQ", "plain", "ODOH", "", "\x00"} {
+	for _, s := range []string{"DOH", "DOH3", "H3", "dot", "DoQ", "plain", "ODOH", "", "\x00"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		if p := ParseProtocol(s); p < ProtocolPlain || p > ProtocolODoH {
+		if p := ParseProtocol(s); p < ProtocolPlain || p > ProtocolDoH3 {
 			t.Fatalf("ParseProtocol(%q) = %d, out of range", s, p)
 		}
 	})
