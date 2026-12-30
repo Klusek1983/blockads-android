@@ -27,6 +27,7 @@ import app.pwhs.blockads.data.dao.FirewallRuleDao
 import app.pwhs.blockads.utils.AppNameResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -144,8 +145,11 @@ class RootProxyService : Service() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var startJob: Job? = null
+    @Volatile
     private var stopJob: Job? = null
+    @Volatile
     private var restartJob: Job? = null
     private var watchdogJob: Job? = null
     private var notificationUpdateJob: Job? = null
@@ -674,7 +678,7 @@ class RootProxyService : Service() {
         activeTunnelAdapter = null
 
         val previousStop = stopJob
-        stopJob = serviceScope.launch(Dispatchers.IO) {
+        val job = serviceScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             previousStop?.join()
             val self = currentCoroutineContext()[Job]
             // Teardown iptables rules off the main thread to avoid UI jank
@@ -720,6 +724,8 @@ class RootProxyService : Service() {
                 stopSelf()
             }
         }
+        stopJob = job
+        job.start()
     }
 
     private fun pauseProxy() {
